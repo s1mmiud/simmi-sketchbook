@@ -1,0 +1,461 @@
+"use strict";
+const $ = (s) => document.querySelector(s);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const still = matchMedia("(prefers-reduced-motion: reduce)"), phone = matchMedia("(max-aspect-ratio: 1/1)");
+
+/* ---------- what is on each page ---------- */
+// Pages come in pairs: even ones on the left, odd ones on the right.
+const page = (cls, html) => { const el = document.createElement("section"); el.className = "page " + cls; el.innerHTML = html; return el; };
+// signed in the bottom outside corner, where the drawing does not already carry it
+const signed = (p) => { p.insertAdjacentHTML("beforeend", '<span class="signature"></span>'); return p; };
+const drawing = (a) => page("drawn", `<img class="art" data-src="art/${a.id}.webp" alt="${a.alt}" width="1200" height="1600">`);
+
+const cover = page("cover", "");
+const pages = [page("endpaper", ""), drawing({ id: "drawing-0", alt: "simmi's signature" }), ...ART.map(drawing)];
+const doodle = page("doodle", `<canvas role="img" aria-label="A blank page to draw on"></canvas><p>your turn</p><button type="button">erase</button>`);
+pages.push(signed(doodle), page("endpaper", ""));
+pages.forEach((p, i) => p.classList.toggle("l", i % 2 === 0));
+const LAST = pages.length / 2 - 1;
+
+/* ---------- the last page is for visitors to draw on ---------- */
+// Strokes are kept as fractions of the page, so they survive the page changing size. Nothing is saved or sent.
+const pad = doodle.querySelector("canvas"), pen = pad.getContext("2d"), strokes = [];
+let stroke = null;
+function inkTo(s, i) { // the piece of stroke s that ends at point i, thinner where the hand moved fast
+  const W = pad.width, H = pad.height, [x, y, w] = s[i], [px, py] = s[Math.max(0, i - 1)], [qx, qy] = s[Math.max(0, i - 2)];
+  pen.lineCap = pen.lineJoin = "round"; pen.strokeStyle = "#14141a"; pen.lineWidth = w * Math.min(W, H);
+  pen.beginPath(); pen.moveTo((qx + px) / 2 * W, (qy + py) / 2 * H);
+  pen.quadraticCurveTo(px * W, py * H, (px + x) / 2 * W, (py + y) / 2 * H); pen.stroke();
+}
+new ResizeObserver(() => {
+  const k = Math.min(2, devicePixelRatio || 1), W = Math.round(pad.clientWidth * k), H = Math.round(pad.clientHeight * k);
+  if (!W || (W === pad.width && H === pad.height)) return;
+  pad.width = W; pad.height = H;
+  for (const s of strokes) s.forEach((_, i) => inkTo(s, i));
+}).observe(pad);
+function addPoint(e) {
+  const r = pad.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height, last = stroke.at(-1);
+  let w = 0.0095;
+  if (last) {
+    const far = Math.hypot((x - last[0]) * r.width, (y - last[1]) * r.height);
+    if (far < 1.2) return;
+    const speed = far / Math.max(1, e.timeStamp - stroke.time);
+    w = last[2] + (0.0115 / (1 + speed * 1.1) + 0.0025 - last[2]) * 0.25;
+  }
+  stroke.time = e.timeStamp;
+  stroke.push([x, y, w]); inkTo(stroke, stroke.length - 1);
+}
+pad.addEventListener("pointerdown", (e) => {
+  if (e.button || stroke || busy) return;
+  try { pad.setPointerCapture(e.pointerId); } catch {}
+  stroke = []; stroke.id = e.pointerId; strokes.push(stroke);
+  addPoint(e); doodle.inked = true; doodle.classList.add("used");
+});
+pad.addEventListener("pointermove", (e) => {
+  if (!stroke || e.pointerId !== stroke.id) return;
+  const all = e.getCoalescedEvents?.() ?? [];
+  (all.length ? all : [e]).forEach(addPoint);
+});
+const lift = (e) => { if (stroke && e.pointerId === stroke.id) stroke = null; };
+pad.addEventListener("pointerup", lift); pad.addEventListener("pointercancel", lift);
+doodle.querySelector("button").onclick = () => {
+  strokes.length = 0; stroke = null; pen.clearRect(0, 0, pad.width, pad.height);
+  doodle.inked = false; doodle.classList.remove("used");
+};
+
+/* ---------- turning pages ---------- */
+const book = $("#book"), leaf = $("#leaf"), left = $("#left"), right = $("#right");
+const curl = Curl.make(book);
+let at = -1, side = 1, wide = false, busy = false, queued = 0; // at: which pair is open, -1 is the closed book. side: on phones, which page of it is close up, 0 left or 1 right. wide: both are in view
+
+function ready(k) { // fetch this pair, and the next, before they are needed
+  for (const p of pages.slice(Math.max(0, k * 2), k * 2 + 4)) {
+    const img = p.querySelector("[data-src]");
+    if (img) { img.src = img.dataset.src; img.removeAttribute("data-src"); }
+  }
+}
+const look = () => {
+  const through = at < 0 ? 0 : phone.matches ? (at * 2 + (wide ? 1 : side) - 1) / (LAST * 2 - 1) : at / LAST;
+  document.documentElement.style.setProperty("--through", through.toFixed(3)); // the line between the arrows, and how thick the pages lie on each side
+};
+function settle() {
+  book.classList.toggle("shut", at < 0);
+  const pair = [pages[at * 2], pages[at * 2 + 1]];
+  left.replaceChildren(...(at < 0 ? [] : [pair[0]])); right.replaceChildren(at < 0 ? cover : pair[1]);
+  leaf.replaceChildren(); leaf.classList.remove("up");
+  if (at <= 0) side = 1; else if (at === LAST) side = 0; // the lining at either end is not worth a stop
+  if (at < 0 || at === LAST) wide = false;
+  book.classList.toggle("sewn", at % 3 === 1);
+  look();
+  $("#back").disabled = at < 0; $("#next").hidden = at === LAST; book.classList.toggle("last", at === LAST);
+  document.querySelectorAll("[data-to]").forEach((b) => { b.hidden = at !== LAST; });
+  $("#next").setAttribute("aria-label", at < 0 ? "open" : "next"); $("#back").setAttribute("aria-label", at === 0 ? "close" : "back");
+  if (at < 0) return;
+  ready(at + 1); prepare();
+}
+/* Pictures of whole pages, for the turning sheet. They are made ahead of time, while nothing is moving. */
+const FOLD = [[0, .42], [.012, .27], [.035, .15], [.08, .07], [.15, .02], [.24, 0], [.6, .008], [.9, .03], [1, .07]]; // the same shading as .page::after in style.css
+const files = {}, pictures = new Map(), inkOf = new Map(), blanks = [page("drawn l", ""), page("drawn", "")];
+const file = (src) => files[src] ??= new Promise((ok) => { const i = new Image(); i.onload = () => i.decode().then(() => ok(i), () => ok(i)); i.onerror = () => { delete files[src]; ok(null); }; i.src = src; });
+async function picture(p) {
+  const W = right.offsetWidth, H = right.offsetHeight, k = Math.min(2, devicePixelRatio || 1), key = [W, H, k, p === doodle ? strokes.length + "." + (strokes.at(-1)?.length ?? 0) : ""].join();
+  const had = pictures.get(p);
+  if (had?.key === key) return had.canvas;
+  const plate = p.querySelector(".art");
+  if (plate) { // the sheet carries blank paper, and the ink is drawn onto it
+    const src = plate.dataset.src ?? plate.getAttribute("src"), [art, order] = await Promise.all([file(src), file(src.replace("drawing-", "order-"))]);
+    if (art && order) inkOf.set(p, { art, order });
+    return picture(blanks[p.classList.contains("l") ? 0 : 1]);
+  }
+  const isLeft = p.classList.contains("l"), lining = p.classList.contains("endpaper");
+  const [paper, sign, line] = await Promise.all([file(lining ? "art/endpaper.webp" : "art/paper.webp"), file("art/signature.webp"), file("art/signature-line.webp"), document.fonts.ready]);
+  const c = document.createElement("canvas"); c.width = Math.round(W * k); c.height = Math.round(H * k);
+  const x = c.getContext("2d"); x.scale(c.width / W, c.height / H); x.imageSmoothingQuality = "high";
+  x.fillStyle = lining ? "#0f4650" : "#fdfaf4"; x.fillRect(0, 0, W, H);
+  if (paper && lining) { const s = Math.max(W / paper.width, H / paper.height); x.drawImage(paper, (W - paper.width * s) / 2, (H - paper.height * s) / 2, paper.width * s, paper.height * s); }
+  else if (paper) for (let j = 0; j < H; j += 320) for (let i = 0; i < W; i += 320) x.drawImage(paper, i, j, 320, 320);
+  if (p === doodle) {
+    if (strokes.length) x.drawImage(pad, 0, 0, W, H);
+    x.fillStyle = "#17171c"; x.textAlign = "center"; x.textBaseline = "middle";
+    const words = p.querySelector(strokes.length ? "button" : "p"), size = strokes.length ? 17.6 : Math.min(35.2, Math.max(17.6, Math.min(W, H) * .065));
+    x.font = `italic ${size}px Caladea, Cambria, Georgia, serif`; x.fillText(words.textContent, W / 2, strokes.length ? H * .97 - 21 : H / 2);
+  }
+  if (p.querySelector(".signature") && sign && line) {
+    const w = Math.min(W, H) * .13, h = w * 874 / 1492, l = W * (isLeft ? .11 : .89) - w / 2, t = H * .94 - h / 2;
+    x.globalAlpha = .85; x.drawImage(line, l, t, w, h); x.drawImage(sign, l, t, w, h); x.globalAlpha = 1;
+  }
+  const g = x.createLinearGradient(isLeft ? W : 0, 0, isLeft ? 0 : W, 0);
+  for (const [s, a] of FOLD) g.addColorStop(s, `rgb(96 74 60 / ${a})`);
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  if (had) curl.drop(had.canvas);
+  pictures.set(p, { key, canvas: c });
+  return c;
+}
+/* ---------- each drawing is sketched as its page arrives ---------- */
+const SKETCH = 2400, sketching = new Map(); // page -> { done: 0 to 1, on: whether the pen has started }
+let sheet = null, painting = false, painted = 0;
+// The pen moves like a hand: it sets off quickly, slows over the details, lifts, then signs with a flick. The signature is the last .18 of the order.
+const rhythm = (t) => t < .84 ? .82 * (1 - (1 - t / .84) ** 1.7) : .82 + .18 * ((t - .84) / .16) ** 1.8;
+const inkFor = (p) => inkOf.has(p) ? { ...inkOf.get(p), done: rhythm(sketching.get(p)?.done ?? 1) } : null;
+function blank(p) { if (inkOf.has(p)) { sketching.set(p, { done: 0, on: false }); p.classList.add("blank"); } }
+function finish(p) { sketching.delete(p); p.classList.remove("blank"); }
+function sketch(p) { const s = sketching.get(p); if (s && !s.on) { s.on = true; wake(); } }
+function paint() {
+  if (!curl?.ok) { [...sketching.keys()].forEach(finish); return; }
+  const flat = [left, right].map((half) => half.firstElementChild).filter((p) => sketching.get(p)?.on).map((p) => ({ left: p.classList.contains("l"), ink: inkFor(p) }));
+  curl.fit(right.offsetWidth, right.offsetHeight);
+  curl.draw(flat, sheet && { ...sheet, frontInk: inkFor(sheet.pages[0]), backInk: inkFor(sheet.pages[1]) });
+}
+function wake() {
+  if (painting) return;
+  painting = true; painted = 0;
+  const tick = (now) => {
+    const gone = painted ? Math.min(80, now - painted) : 0; painted = now;
+    for (const [p, s] of sketching) if (s.on && (s.done = Math.min(1, s.done + gone / SKETCH * (queued ? 2 : 1))) === 1) finish(p);
+    paint();
+    painting = !!sheet || [...sketching.values()].some((s) => s.on);
+    if (painting) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+let preparing = 0;
+async function prepare() {
+  if (!curl?.ok || still.matches) return;
+  const mine = ++preparing, near = [at * 2 + 2, at * 2 + 3, at * 2 + 1, at * 2, at * 2 - 1, at * 2 - 2].map((i) => pages[i]).filter(Boolean);
+  for (const p of near) {
+    await new Promise((r) => (window.requestIdleCallback ?? setTimeout)(r, { timeout: 400 }));
+    if (mine !== preparing || busy) return;
+    const c = await picture(p);
+    if (mine !== preparing || busy) return;
+    curl.warm(c);
+    const ink = inkOf.get(p);
+    if (ink) { curl.warm(ink.art); curl.warm(ink.order); }
+  }
+  // let go of pages far from here
+  const far = (p) => pages.includes(p) && Math.abs((pages.indexOf(p) >> 1) - at) > 2;
+  for (const [p, { canvas }] of pictures) if (far(p)) { curl.drop(canvas); pictures.delete(p); }
+  for (const [p, ink] of inkOf) if (far(p)) { curl.drop(ink.art); curl.drop(ink.order); inkOf.delete(p); }
+}
+let resized = 0;
+addEventListener("resize", () => { clearTimeout(resized); resized = setTimeout(() => { if (!busy) prepare(); }, 250); });
+// The cover is one stiff board. So is a page, where the browser cannot draw the curved one.
+function copy(p) {
+  const c = p.cloneNode(true), from = p.querySelector("canvas"), to = c.querySelector("canvas");
+  if (from && strokes.length) { to.width = from.width; to.height = from.height; to.getContext("2d").drawImage(from, 0, 0); }
+  return c;
+}
+function board(frontPage, backPage, cloth) {
+  for (const [side, p] of [["front", frontPage], ["back", backPage]]) {
+    const face = document.createElement("div"); face.className = "face " + side + (cloth ? " cloth" : "");
+    face.append(copy(p), document.createElement("i")); leaf.append(face);
+  }
+}
+const soft = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
+const casts = document.querySelectorAll(".cast");
+function shadows(t, forward) { // what the turning page throws on the two beneath, t from 0 to 1
+  const fall = (peak) => Math.sin(Math.PI * clamp(t - peak + .5)) ** 1.6 * .8 * soft(t * 5) * soft((1 - t) * 5);
+  casts[0].style.opacity = fall(forward ? .64 : .36); casts[1].style.opacity = fall(forward ? .36 : .64);
+}
+// Runs frame(t) from 0 to 1. A frame that comes late never makes it jump, and someone flicking on hurries it along.
+function play(duration, frame) {
+  return new Promise((done) => {
+    let t = 0, last = 0;
+    const tick = (now) => {
+      const gone = last ? Math.min(80, now - last) : 0; last = now;
+      t = Math.min(1, t + gone / duration * (queued ? 2.4 : 1));
+      frame(t);
+      if (t < 1) requestAnimationFrame(tick); else done();
+    };
+    requestAnimationFrame(tick);
+  });
+}
+/* ---------- the camera, on phones: close on one page, then the other, then back to see the whole journal ---------- */
+const view = { x: -25, size: 1, turn: 0 }; // where it is now. x: how far the book is moved, in % of its width
+const aim = (shut, s, w) => w ? { x: 0, size: Math.min(1, (innerWidth - 18) / (right.offsetWidth * 2 + 26)), turn: -2.4 } : { x: shut || s ? -25 : 25, size: 1, turn: 0 };
+function place(v, lean = 0) {
+  Object.assign(view, v);
+  book.style.translate = `${view.x}% 0`; book.style.scale = view.size; book.style.rotate = `${view.turn}deg`;
+  book.style.transform = lean ? `perspective(1200px) rotateX(${lean}deg)` : "";
+}
+const between = (a, b, e) => ({ x: a.x + (b.x - a.x) * e, size: a.size + (b.size - a.size) * e, turn: a.turn + (b.turn - a.turn) * e });
+let gliding = 0;
+function glide(to, duration, lean = 0) { // resolves to false if something else took the camera
+  const mine = ++gliding, from = { ...view };
+  if (still.matches) { place(to); return Promise.resolve(true); }
+  return new Promise((done) => {
+    let t = 0, last = 0;
+    const tick = (now) => {
+      if (mine !== gliding) return done(false);
+      t = Math.min(1, t + (last ? Math.min(60, now - last) : 0) * (queued ? 2.4 : 1) / duration); last = now; // hurries if the next page is already wanted
+      const e = t * t * t * (t * (t * 6 - 15) + 10);
+      place(between(from, to, e), lean * Math.sin(Math.PI * e));
+      if (t < 1) requestAnimationFrame(tick); else done(true);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+let touring = 0;
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+async function tour() { // from the page in view: let it be drawn, go on to the next, then pull back
+  const mine = ++touring, off = () => mine !== touring || !phone.matches || still.matches;
+  const drawn = async (p) => { await pause(900); while (!off() && sketching.has(p)) await pause(60); await pause(420); };
+  if (at < 0 || at === LAST || wide || off()) return;
+  await drawn(pages[at * 2 + side]);
+  if (off()) return;
+  if (side === 0) {
+    side = 1; look(); say(); sketch(pages[at * 2 + 1]);
+    await glide(aim(false, 1, false), 950, 3);
+    await drawn(pages[at * 2 + 1]);
+    if (off()) return;
+  }
+  wide = true; look(); say();
+  [0, 1].forEach((i) => sketch(pages[at * 2 + i]));
+  glide(aim(false, 1, true), 1500, 22);
+}
+function lookCloser(s) { // a tap on the open journal goes in to that page, and another comes back out
+  touring++;
+  if (wide) { wide = false; side = s; } else wide = true;
+  look(); say(); glide(aim(false, side, wide), 800, 9);
+}
+function reframe() {
+  if (busy) return;
+  touring++; gliding++;
+  if (phone.matches) { if (at > 0 && at < LAST) wide = true; place(aim(at < 0, side, wide)); [...sketching.keys()].forEach(sketch); } else for (const k of ["translate", "scale", "rotate", "transform"]) book.style[k] = "";
+  look();
+}
+addEventListener("resize", reframe); phone.addEventListener("change", reframe);
+
+/* ---------- a page held by a finger ---------- */
+// hand: { by, x, from, speed, up }. The free edge of the page stays under the finger. Let go, and it springs over or falls back.
+function hold(hand, target, frame, loose) { // resolves to whether the page went over
+  const W = right.offsetWidth, close = phone.matches, from = { ...view }, start = parseFloat(getComputedStyle(book).translate) || 0, to = target.shut ? -25 : 0, across = Math.abs(to - start) / 50 * W;
+  const then = close && aim(target.shut, target.side, target.wide); gliding++;
+  const reach = close ? W : 2 * W - across;
+  if (!close) book.style.transition = "none";
+  return new Promise((done) => {
+    let e = 0, speed = 0, last = 0, goal = null;
+    const tick = (now) => {
+      const gone = last ? Math.min(48, now - last) * (queued ? 1.8 : 1) : 0; last = now; // hurries if the next page is already wanted
+      if (!hand.up) {
+        const want = clamp((hand.from - hand.x) * hand.by / reach);
+        e += (want - e) * (1 - Math.exp(-gone / 28));
+      } else {
+        if (goal === null) {
+          speed = clamp(hand.speed * hand.by / reach * 1000, -6, 6); // pages a second
+          goal = speed > .9 ? 1 : speed < -.9 ? 0 : clamp((hand.from - hand.x) * hand.by / reach) > .42 ? 1 : 0;
+        }
+        for (let i = 0; i < 4; i++) { speed += ((goal - e) * 120 - speed * 17) * gone / 4000; e += speed * gone / 4000; }
+        if (!loose) { if (e > 1) { e = 1; speed = 0; } else if (e < 0) { e = 0; speed = 0; } }
+        if (Math.abs(goal - e) < (queued ? .02 : .002) && Math.abs(speed) < (queued ? 1 : .05)) e = goal;
+      }
+      if (!close) book.style.translate = `${start + (to - start) * e}% 0`; else if (!hand.hint) place(between(from, then, e));
+      frame(e);
+      if (!hand.up || e !== goal) { requestAnimationFrame(tick); return; }
+      if (close) { done(goal === 1); return; }
+      void getComputedStyle(book).translate; // settle here first, or the book would glide the last bit again
+      book.style.translate = book.style.transition = "";
+      done(goal === 1);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+function when(edge, e) { // the moment at which the free edge has come e of the way
+  let a = 0, b = 1;
+  if (e <= 0 || e >= 1) return clamp(e);
+  for (let i = 0; i < 14; i++) { const m = (a + b) / 2; if (edge(m) < e) a = m; else b = m; }
+  return (a + b) / 2;
+}
+const say = () => { $("#said").textContent = at < 0 ? "The sketchbook is closed." : phone.matches && !wide ? `Page ${at * 2 + side + 1} of ${pages.length}` : `Pages ${at * 2 + 1} and ${at * 2 + 2} of ${pages.length}`; };
+async function turn(by, hand) {
+  const to = at + by;
+  if (busy) { queued = Math.sign(by); return; }
+  touring++;
+  if (phone.matches && !wide && Math.abs(by) === 1 && at > 0 && at < LAST && side === (by > 0 ? 0 : 1)) { // the other page of this pair
+    busy = true;
+    const next = pages[at * 2 + 1 - side];
+    if (hand) {
+      if (await hold(hand, { side: 1 - side }, (e) => { if (e > .3) sketch(next); }, true)) { side = 1 - side; look(); say(); }
+    } else {
+      side = 1 - side; look(); say(); sketch(next);
+      await glide(aim(false, side, false), 620, 2);
+    }
+    busy = false; const q = queued; queued = 0;
+    if (q) turn(q); else if (by > 0 || side === 1) tour();
+    return;
+  }
+  if (to < -1 || to > LAST) return;
+  busy = true; clearTimeout(opening); ready(Math.max(0, to));
+  const low = Math.min(at, to), cloth = low < 0; // the leaf being turned has pair "low" on its front and the later pair on its back
+  const forward = by > 0, turning = [cloth ? cover : pages[low * 2 + 1], pages[Math.max(at, to) * 2]], curved = !cloth && !still.matches && curl?.ok;
+  const under = pages[forward ? to * 2 + 1 : to * 2], arriving = turning[forward ? 1 : 0]; // the two pages coming into view
+  if (curved) {
+    const [front, back] = [await picture(turning[0]), await picture(turning[1])];
+    await picture(under);
+    blank(under); blank(arriving);
+    sheet = { front, back, pages: turning, t: 0, forward }; paint(); wake();
+  } else if (!still.matches) {
+    board(...turning, cloth);
+    if (forward && curl?.ok) { await picture(under); blank(under); }
+  }
+  if (by > 0) right.replaceChildren(pages[to * 2 + 1]);
+  else left.replaceChildren(...(cloth ? [] : [pages[to * 2]]));
+  const before = [side, wide];
+  wide = phone.matches && !forward && to >= 0; // going back, the whole journal stays in view
+  side = to <= 0 ? 1 : to === LAST ? 0 : by > 0 ? 0 : 1; if (!hand) {
+    look(); book.classList.toggle("closed", to < 0);
+    if (phone.matches) glide(aim(to < 0, side, wide), cloth ? 1100 : 1050, 5);
+  }
+  if (cloth) book.classList.add("shut"); // the left side of the book only exists once the cover has landed
+  let over = true;
+  const frame = curved ? (t) => {
+    sheet.t = t; shadows(t, forward);
+    if (t > .22 && (!phone.matches || wide || under === pages[to * 2 + side])) sketch(under);
+    if (t > .42 && (!phone.matches || wide || arriving === pages[to * 2 + side])) sketch(arriving);
+  } : null;
+  if (curved) {
+    if (hand) over = await hold(hand, { shut: to < 0, side, wide }, (e) => frame(when((t) => forward ? curl.edge(t, true) : 1 - curl.edge(t, false), e)));
+    else await play(1050, frame);
+  }
+  else if (!still.matches) {
+    const [lit, dim] = leaf.querySelectorAll(".face > i");
+    const pose = (t) => { const a = soft(forward ? t : 1 - t), s = Math.sin(Math.PI * a); leaf.style.transform = `rotateY(${-180 * a}deg)`; lit.style.opacity = s * .3; dim.style.opacity = s * .3; shadows(t, forward); if (forward && t > .55) sketch(under); };
+    pose(0); leaf.classList.add("up");
+    if (hand) over = await hold(hand, { shut: to < 0, side, wide }, (e) => pose(when((t) => (1 - Math.cos(Math.PI * soft(t))) / 2, e)));
+    else await play(cloth ? 1100 : 800, pose);
+  }
+  if (over) at = to; else [side, wide] = before;
+  book.classList.toggle("closed", at < 0);
+  sheet = null; settle();
+  for (const p of [...sketching.keys()]) if (!p.isConnected) finish(p);
+  if (curved) paint();
+  casts.forEach((c) => { c.style.opacity = 0; });
+  if (over) say();
+  if (at === 0) setTimeout(nudge, phone.matches ? 6500 : 3400);
+  busy = false; prepare();
+  const q = queued; queued = 0;
+  if (q) turn(q); else if (!hand?.hint && !wide) tour();
+}
+
+// Once, if nobody has touched anything: the first page lifts a little at the corner, to show that it turns.
+let touched = false;
+for (const kind of ["pointerdown", "keydown", "wheel"]) addEventListener(kind, () => { touched = true; }, { capture: true, passive: true });
+function nudge() {
+  if (touched || busy || at !== 0 || still.matches || document.hidden) return;
+  touched = true;
+  const pull = { by: 1, from: 0, x: 0, speed: 0, up: false, hint: true }, far = right.offsetWidth * (phone.matches ? .2 : .3);
+  turn(1, pull);
+  let t = 0, last = 0;
+  const tick = (now) => {
+    t += last ? Math.min(48, now - last) / 900 : 0; last = now;
+    pull.x = -far * soft(t * 1.3);
+    if (t < 1 && !queued) requestAnimationFrame(tick); else pull.up = true;
+  };
+  requestAnimationFrame(tick);
+}
+
+$("#next").onclick = () => turn(1);
+$("#back").onclick = () => turn(-1);
+document.querySelectorAll("[data-to]").forEach((b) => {
+  b.onclick = async () => { if (busy) return; await turn(b.dataset.to - at); $("#next").focus({ preventScroll: true }); };
+});
+addEventListener("keydown", (e) => {
+  const by = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 }[e.key];
+  if (by && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); turn(by); }
+});
+// press a page to turn it, or take hold of it and drag
+let from = null, hand = null;
+book.addEventListener("pointerdown", (e) => {
+  if (hand || e.button || e.target.closest(".doodle")) return;
+  from = { x: e.clientX, y: e.clientY, id: e.pointerId, time: e.timeStamp };
+});
+addEventListener("pointermove", (e) => {
+  if (hand?.id === e.pointerId) {
+    const gone = e.timeStamp - hand.time;
+    if (gone > 0) { hand.speed += ((hand.x - e.clientX) / gone - hand.speed) * Math.min(1, gone / 40); hand.time = e.timeStamp; }
+    hand.x = e.clientX;
+  } else if (from?.id === e.pointerId) {
+    const dx = e.clientX - from.x;
+    if (Math.abs(dx) < 9 || Math.abs(dx) < Math.abs(e.clientY - from.y)) return;
+    const by = dx < 0 ? 1 : -1;
+    const start = from; from = null;
+    if (busy || still.matches) { turn(by); return; }
+    hand = { by, id: e.pointerId, from: start.x, x: e.clientX, speed: -dx / Math.max(16, e.timeStamp - start.time), time: e.timeStamp, up: false };
+    try { book.setPointerCapture(e.pointerId); } catch { /* the finger has already gone */ }
+    turn(by, hand);
+  }
+});
+function release(e) {
+  if (hand?.id !== e.pointerId) return false;
+  if (e.timeStamp - hand.time > 90) hand.speed = 0; // held still before letting go
+  hand.up = true; hand = null;
+  return true;
+}
+addEventListener("pointercancel", (e) => { from = null; release(e); });
+addEventListener("pointerup", (e) => {
+  if (release(e) || from?.id !== e.pointerId) return;
+  const dy = e.clientY - from.y; from = null;
+  if (Math.abs(dy) > 36) return turn(dy < 0 ? 1 : -1);
+  if (Math.abs(dy) > 12) return;
+  const r = book.getBoundingClientRect();
+  if (phone.matches && at >= 0 && at < LAST && !busy && !still.matches) {
+    const drawing = !wide && [...sketching.values()].some((s) => s.on || !s.done);
+    if (!drawing) return lookCloser(e.clientX > r.left + r.width / 2 ? 1 : 0);
+  }
+  turn(at < 0 || (phone.matches ? e.clientX > innerWidth * .3 : e.clientX > r.left + r.width / 2) ? 1 : -1);
+});
+book.addEventListener("dragstart", (e) => e.preventDefault());
+let rolled = 0, lastRoll = 0;
+addEventListener("wheel", (e) => {
+  if (e.ctrlKey) return;
+  const now = performance.now();
+  if (now - lastRoll > 250) rolled = 0;
+  lastRoll = now;
+  if (busy) { rolled = 0; return; }
+  rolled += Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+  if (Math.abs(rolled) > 60) { turn(Math.sign(rolled)); rolled = 0; }
+}, { passive: true });
+
+// The cover shows for a moment, then opens.
+settle(); ready(0);
+if (phone.matches) place(aim(true, 1, false));
+let opening = setTimeout(() => turn(1), 1300);
