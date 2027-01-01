@@ -1,11 +1,11 @@
 """Lays each drawing on its page, and works out the order a pen would draw it in. Needs Pillow, numpy and scipy, and the ink from drawings.py.
 
 Writes moon-site/art/drawing-N.webp (the ink) and order-N.webp (when each bit of ink appears: black first, white last).
-Run from the "resume projects" folder: python moon-site/tools/pages.py [0 1 2 ...]   (0 is the first page, with her signature)
+Run from the "resume projects" folder: python moon-site/tools/pages.py [0 1 2 ...]   (0 is the first page, with the note)
 """
 import sys
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage as nd
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
@@ -56,31 +56,59 @@ def along(mask, seeds):
     return dijkstra(graph, directed=False, indices=ids[tuple(np.transpose(seeds))], min_only=True)
 
 
+# The first page. ~words~ are crossed out straight after they are written. (text, size, left, baseline)
+HELLO = [("i'm ~an artist~", 118, 130, 470), ("~a designer~", 118, 256, 640), ("a person who", 118, 130, 810), ("can't stop drawing.", 118, 130, 980),
+         ("hi, you found my sketchbook.", 64, 134, 1235), ("go slowly.  \u2013 simmi", 64, 134, 1330)]
+
+
 def opening():
-    """The first page: her signature, large. The name is written stroke by stroke, and the line under it comes last."""
-    parts = [np.asarray(Image.open(f"moon-site/art/{f}.webp").convert("RGBA").resize((680, 398), Image.LANCZOS), float)[..., 3] / 255 for f in ("signature", "signature-line")]
-    page, t = np.zeros((H, W)), np.zeros((H // 2, W // 2))
-    spot = np.s_[540:938, 260:940]
-    page[spot] = np.maximum(*parts)
-    name, under = np.zeros((H, W)), np.zeros((H, W))
-    name[spot], under[spot] = parts
-    name, under = (a.reshape(H // 2, 2, W // 2, 2).max((1, 3)) > .2 for a in (name, under))
-    label, n = nd.label(name, np.ones((3, 3)))
-    far, begun = np.zeros(t.shape), 0
-    strokes = []
-    for k in range(1, n + 1):
-        ys, xs = np.nonzero(label == k)
-        if len(ys) > 20:
-            i = np.argmin(ys + xs * 3)
-            far[label == k] = along(label == k, [(ys[i], xs[i])])
-            strokes.append((len(ys) < 400, xs.min(), k))  # the dots go on after the letters
-    for _, _, k in sorted(strokes):
-        t[label == k] = begun + far[label == k]
-        begun += far[label == k].max() + 12
-    t *= .8 / begun
-    t[under] = (.82 + .18 * (np.mgrid[:H // 2, :W // 2][1] - np.nonzero(under)[1].min()) / np.ptp(np.nonzero(under)[1]))[under]
-    near = nd.distance_transform_edt(~(name | under), return_distances=False, return_indices=True)
-    return page * .94, t[tuple(near)]
+    """The first page: a note, written letter by letter, and when each bit of it is written, 0 to 1."""
+    rng = np.random.default_rng(4)
+    page, when, now = np.zeros((H, W)), np.full((H // 2, W // 2), np.inf), 0.
+
+    def put(img, seeds=None, speed=1.):
+        nonlocal page, when, now
+        a = np.asarray(img, float) / 255
+        page = np.maximum(page, a)
+        ink = a.reshape(H // 2, 2, W // 2, 2).max((1, 3)) > .2
+        label, n = nd.label(ink, np.ones((3, 3)))
+        for k in sorted(range(1, n + 1), key=lambda k: -(label == k).sum()):  # dots come after the letter
+            part = label == k
+            ys, xs = np.nonzero(part)
+            i = np.argmin(xs + ys * (.6 if seeds is None else 0))
+            far = along(part, [(ys[i], xs[i])]) / speed
+            when[part] = np.minimum(when[part], now + far)
+            now += far.max() + 3
+
+    for text, size, x, y in HELLO:
+        font = ImageFont.truetype("C:/Windows/Fonts/Inkfree.ttf", size)
+        begun = None
+        for c in text:
+            if c == "~" and begun is None:
+                begun = x
+            elif c == "~":  # crossed out: there and back, in one go
+                now += 45
+                img = Image.new("L", (W * 2, H * 2))
+                u = np.linspace(0, 1, 260)
+                across = np.where(u < .5, u * 2, 2 - u * 2)
+                mid = y - size * .24
+                px = begun - 18 + (x - begun + 30) * across
+                py = mid + 13 - 26 * u + 7 * np.sin(u * 17) + rng.uniform(-3, 3)
+                ImageDraw.Draw(img).line([(a * 2, b * 2) for a, b in zip(px, py)], fill=255, width=17, joint="curve")
+                put(img.resize((W, H), Image.LANCZOS), "line", 3.2)
+                now += 70
+                begun = None
+            elif c == " ":
+                x += font.getlength(c) * 1.05; now += 10
+            else:
+                img = Image.new("L", (W, H))
+                ImageDraw.Draw(img).text((x, y + rng.uniform(-.018, .018) * size), c, font=font, fill=255, anchor="ls", stroke_width=2 if size > 100 else 1)
+                put(img.rotate(rng.uniform(-1.6, 1.6), Image.BICUBIC, center=(x, y)), None, 1 if size > 100 else .8)
+                x += font.getlength(c) * 1.01
+        now += 90 if y == 980 else 20
+    done = np.isfinite(when)
+    near = nd.distance_transform_edt(~done, return_distances=False, return_indices=True)
+    return page * .94, (when / now)[tuple(near)]
 
 
 def order(ink, sign):
@@ -138,5 +166,5 @@ for n in [int(v) for v in sys.argv[1:]] or range(13):
     out[..., :3] = (24, 22, 26)
     out[..., 3] = (np.maximum(ink, sign) * 255).clip(0, 255)
     Image.fromarray(out).save(f"moon-site/art/drawing-{n}.webp", quality=80, alpha_quality=80, method=5)
-    Image.fromarray(((order(ink, sign) if n else when) * 255).clip(0, 255).astype("uint8")).convert("RGB").save(f"moon-site/art/order-{n}.webp", quality=88, method=5)
+    Image.fromarray(((order(ink, sign) if n else when) * 255).clip(0, 255).astype("uint8")).convert("RGB").save(f"moon-site/art/order-{n}.webp", quality=88, method=5, lossless=not n)
     print(n)

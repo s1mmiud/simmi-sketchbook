@@ -11,7 +11,7 @@ const signed = (p) => { p.insertAdjacentHTML("beforeend", '<span class="signatur
 const drawing = (a) => page("drawn", `<img class="art" data-src="art/${a.id}.webp" alt="${a.alt}" width="1200" height="1600">`);
 
 const cover = page("cover", "");
-const pages = [page("endpaper", ""), drawing({ id: "drawing-0", alt: "simmi's signature" }), ...ART.map(drawing)];
+const pages = [page("endpaper", ""), drawing({ id: "drawing-0", alt: "A handwritten note: i'm an artist, crossed out, a designer, crossed out, a person who can't stop drawing. Hi, you found my sketchbook. Go slowly. simmi" }), ...ART.map(drawing)];
 const doodle = page("doodle", `<canvas role="img" aria-label="A blank page to draw on"></canvas><p>your turn</p><button type="button">erase</button>`);
 pages.push(signed(doodle), page("endpaper", ""));
 pages.forEach((p, i) => p.classList.toggle("l", i % 2 === 0));
@@ -135,8 +135,9 @@ async function picture(p) {
 const SKETCH = 2400, sketching = new Map(); // page -> { done: 0 to 1, on: whether the pen has started }
 let sheet = null, painting = false, painted = 0;
 // The pen moves like a hand: it sets off quickly, slows over the details, lifts, then signs with a flick. The signature is the last .18 of the order.
+const NOTE = 6500; // the first page is written, not drawn: it takes longer, at an even pace
 const rhythm = (t) => t < .84 ? .82 * (1 - (1 - t / .84) ** 1.7) : .82 + .18 * ((t - .84) / .16) ** 1.8;
-const inkFor = (p) => inkOf.has(p) ? { ...inkOf.get(p), done: rhythm(sketching.get(p)?.done ?? 1) } : null;
+const inkFor = (p) => inkOf.has(p) ? { ...inkOf.get(p), soft: p === pages[1] ? .012 : .04, done: (p === pages[1] ? (t) => t : rhythm)(sketching.get(p)?.done ?? 1) } : null;
 function blank(p) { if (inkOf.has(p)) { sketching.set(p, { done: 0, on: false }); p.classList.add("blank"); } }
 function finish(p) { sketching.delete(p); p.classList.remove("blank"); }
 function sketch(p) { const s = sketching.get(p); if (s && !s.on) { s.on = true; wake(); } }
@@ -151,7 +152,7 @@ function wake() {
   painting = true; painted = 0;
   const tick = (now) => {
     const gone = painted ? Math.min(80, now - painted) : 0; painted = now;
-    for (const [p, s] of sketching) if (s.on && (s.done = Math.min(1, s.done + gone / SKETCH * (queued ? 2 : 1))) === 1) finish(p);
+    for (const [p, s] of sketching) if (s.on && (s.done = Math.min(1, s.done + gone / (p === pages[1] ? NOTE : SKETCH) * (queued ? 2 : 1))) === 1) finish(p);
     paint();
     painting = !!sheet || [...sketching.values()].some((s) => s.on);
     if (painting) requestAnimationFrame(tick);
@@ -238,7 +239,7 @@ let touring = 0;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function tour() { // from the page in view: let it be drawn, go on to the next, then pull back
   const mine = ++touring, off = () => mine !== touring || !phone.matches || still.matches;
-  const drawn = async (p) => { await pause(900); while (!off() && sketching.has(p)) await pause(60); await pause(420); };
+  const drawn = async (p) => { await pause(900); while (!off() && sketching.has(p)) await pause(60); await pause(p === pages[1] ? 1800 : 420); };
   if (at < 0 || at === LAST || wide || off()) return;
   await drawn(pages[at * 2 + side]);
   if (off()) return;
@@ -370,7 +371,7 @@ async function turn(by, hand) {
   if (curved) paint();
   casts.forEach((c) => { c.style.opacity = 0; });
   if (over) say();
-  if (at === 0) setTimeout(nudge, phone.matches ? 6500 : 3400);
+  if (at === 0) setTimeout(nudge, phone.matches ? 12500 : 8500);
   busy = false; prepare();
   const q = queued; queued = 0;
   if (q) turn(q); else if (!hand?.hint && !wide) tour();

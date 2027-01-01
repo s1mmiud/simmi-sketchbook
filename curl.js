@@ -22,16 +22,16 @@ const Curl = {
     gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `
       precision highp float;
       uniform sampler2D front, back, frontArt, frontOrder, backArt, backOrder;
-      uniform float frontDone, backDone, only, tall; // how much is drawn, 0 to 1. only: just the ink, for a page lying flat
+      uniform float frontDone, backDone, frontSoft, backSoft, only, tall; // how much is drawn, 0 to 1. only: just the ink, for a page lying flat
       varying vec2 at; varying float angle;
-      float drawn(sampler2D art, sampler2D order, vec2 p, float done) {
+      float drawn(sampler2D art, sampler2D order, vec2 p, float done, float soft) {
         p.y = (p.y - 1.0) * tall + 1.0; // a page can be taller than its drawing, which sits at the foot of it
-        return step(0.0, p.y) * texture2D(art, p).a * clamp((done * 1.04 - texture2D(order, p).r) / .04, 0.0, 1.0);
+        return step(0.0, p.y) * texture2D(art, p).a * clamp((done * (1.0 + soft) - texture2D(order, p).r) / soft, 0.0, 1.0);
       }
       void main() {
         bool facing = gl_FrontFacing;
         vec2 p = facing ? at : vec2(1.0 - at.x, at.y);
-        float ink = facing ? drawn(frontArt, frontOrder, p, frontDone) : drawn(backArt, backOrder, p, backDone);
+        float ink = facing ? drawn(frontArt, frontOrder, p, frontDone, frontSoft) : drawn(backArt, backOrder, p, backDone, backSoft);
         vec3 pen = vec3(.094, .086, .102);
         if (only > .5) { gl_FragColor = vec4(pen * ink, ink); return; }
         vec3 page = mix(facing ? texture2D(front, p).rgb : texture2D(back, p).rgb, pen, ink);
@@ -45,7 +45,7 @@ const Curl = {
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
     gl.useProgram(prog);
     const where = (n) => gl.getUniformLocation(prog, n);
-    const spot = {}; for (const n of ["half_", "frontDone", "backDone", "only", "tall"]) spot[n] = where(n);
+    const spot = {}; for (const n of ["half_", "frontDone", "backDone", "frontSoft", "backSoft", "only", "tall"]) spot[n] = where(n);
     ["front", "back", "frontArt", "frontOrder", "backArt", "backOrder"].forEach((n, i) => gl.uniform1i(where(n), i));
     const count = (ALONG + 1) * (ACROSS + 1), spots = new Float32Array(count * 4), uvs = new Float32Array(count * 2), tris = new Uint16Array(ALONG * ACROSS * 6);
     for (let j = 0, t = 0; j < ACROSS; j++) for (let i = 0; i < ALONG; i++) {
@@ -108,6 +108,7 @@ const Curl = {
       },
       mesh(t, forward, lift, { front, back, frontInk, backInk }) {
         gl.uniform1f(spot.only, front ? 0 : 1);
+        gl.uniform1f(spot.frontSoft, frontInk?.soft ?? .04); gl.uniform1f(spot.backSoft, backInk?.soft ?? .04);
         gl.uniform1f(spot.frontDone, frontInk ? frontInk.done : 0); gl.uniform1f(spot.backDone, backInk ? backInk.done : 0);
         [front, back, frontInk?.art, frontInk?.order, backInk?.art, backInk?.order].forEach((pic, i) => {
           const t = pic ? texture(pic) : none;
