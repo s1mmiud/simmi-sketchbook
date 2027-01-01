@@ -70,23 +70,27 @@ main { position: relative; z-index: 1; height: 100vh; height: 100svh; display: f
 .doodle.used button { visibility: visible; opacity: 1; }
 
 /* a bookish italic with one swirling capital that leans over its neighbours */
-.pinterest b { font: 400 1.85em/0 "Pinyon Script", cursive; margin: 0 -.07em 0 -.12em; }
+.find b { font: 400 1.85em/0 "Pinyon Script", cursive; margin: 0 -.07em 0 -.12em; }
 
 /* top corner of the website, outside the book */
-.pinterest { position: fixed; z-index: 6; top: clamp(1rem, 3.4vh, 2.25rem); right: clamp(1rem, 1.8vw, 2.5rem); color: inherit; text-decoration: none; font-size: clamp(1.3rem, 1.75vw, 2rem); line-height: 1.1; white-space: nowrap; }
-.pinterest::before { content: ""; position: absolute; inset: -.6rem; }
-.pinterest span { font-size: .72em; }
-.pinterest em { display: block; margin-top: .42em; padding-bottom: .14em; background: linear-gradient(currentColor, currentColor) 100% 100% / 0 1.5px no-repeat; transition: background-size .6s var(--ease); }
-.pinterest b { font-size: 1.7em; margin-right: .09em; }
-.pinterest:hover em { background-size: 88% 1.5px; }
+.find { position: fixed; z-index: 6; top: clamp(1rem, 3.4vh, 2.25rem); right: clamp(1rem, 1.8vw, 2.5rem); color: inherit; text-decoration: none; font-size: clamp(1.3rem, 1.75vw, 2rem); line-height: 1.1; white-space: nowrap; }
+.find a { position: relative; color: inherit; text-decoration: none; }
+.find a::before { content: ""; position: absolute; inset: -.55rem -.3rem; }
+.find a:last-child { padding: 0 .12em 0 .1em; }
+.find i { font-size: .72em; margin: 0 .3em 0 .1em; }
+.find span { font-size: .72em; }
+.find em { display: block; margin-top: .42em; padding-bottom: .14em; }
+.find a { background: linear-gradient(currentColor, currentColor) 100% 100% / 0 1.5px no-repeat; transition: background-size .6s var(--ease); }
+.find b { font-size: 1.7em; margin-right: .09em; }
+.find a:hover { background-size: 100% 1.5px; }
 svg { width: 1.35em; height: 1.35em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.32em; transition: translate .4s var(--ease); }
 /* no room beside the book: the link sits above it */
 @media (max-aspect-ratio: 5/3) {
   :root { --ph: min(100vh - 10.25rem, (100vw - 5rem) / 1.5); --ph: min(100svh - 10.25rem, (100vw - 5rem) / 1.5); }
   main { padding-top: 2.75rem; }
-  .pinterest { top: .95rem; font-size: 1.35rem; }
-  .pinterest span { font-size: .85em; margin-right: .25em; }
-  .pinterest em { display: inline-block; margin: 0; }
+  .find { top: .95rem; font-size: 1.35rem; }
+  .find span { font-size: .85em; margin-right: .25em; }
+  .find em { display: inline-block; margin: 0; }
 }
 
 /* ---------- turning the pages ---------- */
@@ -110,7 +114,7 @@ nav button:disabled { opacity: 0; cursor: default; }
 @media (max-aspect-ratio: 1/1) {
   :root { --ph: min(100vh - 8.25rem, (100vw - 1.75rem) / .66); --ph: min(100svh - 8.25rem, (100vw - 1.75rem) / .66); --pw: min(100vw - 1.75rem, var(--ph) * .75); }
   main { gap: 1.1rem; padding-top: 3rem; overflow: hidden; }
-  .pinterest { top: .9rem; right: 1rem; font-size: 1.2rem; }
+  .find { top: .9rem; right: 1rem; font-size: 1.2rem; }
   #book { flex: none; translate: -25% 0; transition: none; } /* main.js moves it, like a camera */
   .progress { width: 38vw; }
   .last + nav { gap: .2rem; } .last + nav button:not(.round) { padding: 0 .8rem; font-size: min(1.15rem, 4.6vw); }
