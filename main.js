@@ -339,20 +339,23 @@ function hold(hand, target, frame, loose) { // resolves to whether the page went
   const reach = close ? W : 2 * W - across;
   if (!close) book.style.transition = "none";
   return new Promise((done) => {
-    let e = 0, speed = 0, last = 0, goal = null;
+    let e = 0, near = 0, moved = 0, speed = 0, last = 0, goal = null;
     const tick = (now) => {
       const gone = last ? Math.min(48, now - last) * (queued ? 1.8 : 1) : 0; last = now; // hurries if the next page is already wanted
       if (!hand.up) {
         const want = clamp((hand.from - hand.x) * hand.by / reach);
-        e += (want - e) * (1 - Math.exp(-gone / 28));
+        const k = 1 - Math.exp(-gone / 17), was = e;
+        near += (want - near) * k; e += (near - e) * k; // eased twice, so that it sets off gently and still keeps up with the finger
+        if (gone) moved = (e - was) / gone * 1000;
       } else {
         if (goal === null) {
-          speed = clamp(hand.speed * hand.by / reach * 1000, -6, 6); // pages a second
-          goal = speed > .9 ? 1 : speed < -.9 ? 0 : clamp((hand.from - hand.x) * hand.by / reach) > .42 ? 1 : 0;
+          const flick = clamp(hand.speed * hand.by / reach * 1000, -6, 6); // pages a second
+          speed = moved; // it goes on at the pace it already has
+          goal = flick > .9 ? 1 : flick < -.9 ? 0 : clamp((hand.from - hand.x) * hand.by / reach) > .42 ? 1 : 0;
         }
-        for (let i = 0; i < 4; i++) { speed += ((goal - e) * 120 - speed * 17) * gone / 4000; e += speed * gone / 4000; }
+        for (let i = 0; i < 4; i++) { speed += ((goal - e) * 190 - speed * 26) * gone / 4000; e += speed * gone / 4000; }
         if (!loose) { if (e > 1) { e = 1; speed = 0; } else if (e < 0) { e = 0; speed = 0; } }
-        if (Math.abs(goal - e) < (queued ? .02 : .002) && Math.abs(speed) < (queued ? 1 : .05)) e = goal;
+        if (Math.abs(goal - e) < (queued ? .02 : .0015) && Math.abs(speed) < (queued ? 1 : .04)) e = goal;
       }
       if (!close) book.style.translate = `${start + (to - start) * e}% 0`; else if (!hand.hint && from !== then) place(from + (then - from) * e, big + (grown - big) * e);
       frame(e);
@@ -451,7 +454,7 @@ async function turn(by, hand) {
     const pose = (t) => { const a = soft(forward ? t : 1 - t), s = Math.sin(Math.PI * a); leaf.style.transform = `rotateY(${-180 * a}deg)`; lit.style.opacity = s * .3; dim.style.opacity = s * .3; shadows(t, forward); if (!close && forward && t > .55) sketch(under); };
     if (hand) pose(0);
     leaf.classList.add("up");
-    if (hand) over = await hold(hand, { shut: to < 0, side }, (e) => pose(when((t) => (1 - Math.cos(Math.PI * soft(t))) / 2, e)));
+    if (hand) over = await hold(hand, { shut: to < 0, side }, (e) => pose(when(soft, e)));
     else if (cloth || close) {
       if (forward && !close) setTimeout(() => sketch(under), 620);
       await swing(forward, cloth ? 1150 : 840, lit, dim, spot(to < 0, side), to < 0 ? SMALL : 1);
