@@ -44,13 +44,6 @@ main { position: relative; z-index: 1; height: 100vh; height: 100svh; display: f
 .curl { position: absolute; z-index: 4; pointer-events: none; }
 .covering .curl { z-index: 2; }
 .warming .curl { opacity: .004; }
-/* phones: the pages that ripple past as the cover opens. They wait under the closed cover */
-.flock { position: absolute; z-index: 0; top: 0; left: 50%; width: 50%; height: 100%; transform-style: preserve-3d; visibility: hidden; pointer-events: none; }
-.shut .flock { visibility: visible; } .rippling .flock { z-index: 2; }
-.sheet { position: absolute; inset: 0; transform-origin: 0 50%; transform-style: preserve-3d; }
-.sheet > * { position: absolute; inset: 0; width: 100%; height: 100%; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-.sheet > i { background: rgb(70 48 40 / .4); opacity: 0; transform: translateZ(.1px); }
-.sheet > canvas + i + canvas { transform: rotateY(180deg); }
 /* the shadow a turning page throws on the ones beneath */
 .cast { position: absolute; inset: 0; z-index: 2; opacity: 0; pointer-events: none; will-change: opacity; background: linear-gradient(90deg, rgb(84 58 50 / .42), rgb(84 58 50 / .13) 45%, transparent 85%); }
 .left .cast { background: linear-gradient(-90deg, rgb(84 58 50 / .42), rgb(84 58 50 / .13) 45%, transparent 85%); }

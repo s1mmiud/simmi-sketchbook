@@ -59,7 +59,7 @@ def along(mask, seeds):
 
 # The first page. ~words~ are crossed out straight after they are written. (text, size, left, baseline)
 HELLO = [("i'm ~an artist~", 118, 130, 470), ("~a designer~", 118, 256, 640), ("a person who", 118, 130, 810), ("can't stop drawing.", 118, 130, 980),
-         ("hi, you found my sketchbook.", 64, 134, 1235), ("go slowly.  \u2013 simmi", 64, 134, 1330)]
+         ("hi, you found my sketchbook.", 64, 134, 1235), ("go slowly.  \u2013 simmi (", 64, 134, 1330)]
 
 
 def opening():
@@ -118,6 +118,17 @@ def opening():
                 put(img.resize((W, H), Image.LANCZOS), "line", 3.2)
                 now += 70
                 begun = None
+            elif c == "(":  # a crescent moon: down the round back, then up the inside, in one stroke
+                img = Image.new("L", (W * 2, H * 2))
+                pen = ImageDraw.Draw(img)
+                r, cx, cy = 28, x + 36, y - 20
+                back, inner = np.radians(np.linspace(-62, -298, 500)), np.radians(np.linspace(-284, -76, 400))
+                px = np.r_[cx + r * np.cos(back), cx + 15 + r * .84 * np.cos(inner)]
+                py = np.r_[cy + r * np.sin(back), cy + r * .91 * np.sin(inner)]
+                px, py = px * .98 + (py - cy) * -.16 + cx * .02, py + (px - cx) * .16  # tipped back a little
+                for a, b, w in zip(px * 2, py * 2, np.linspace(4.3, 3.2, len(px))):
+                    pen.ellipse((a - w, b - w, a + w, b + w), fill=255)
+                put(img.resize((W, H), Image.LANCZOS), None, .8)
             elif c == " ":
                 x += font.getlength(c) * 1.05; now += 10
             else:
@@ -194,10 +205,3 @@ for n in [int(v) for v in sys.argv[1:]] or range(14):
     Image.fromarray(out).save(f"moon-site/art/drawing-{n}.webp", quality=80, alpha_quality=80, method=5)
     Image.fromarray(((order(ink, sign) if n else when) * 255).clip(0, 255).astype("uint8")).convert("RGB").save(f"moon-site/art/order-{n}.webp", quality=88, method=5, lossless=not n)
     print(n)
-
-# the first twelve, small, on one sheet: for the pages that flutter past as the cover opens
-small = Image.new("RGBA", (1600, 1599))
-for n in range(1, 13):
-    one = Image.open(f"moon-site/art/drawing-{n}.webp").convert("RGBA").resize((400, 533), Image.LANCZOS)
-    small.paste(one, ((n - 1) % 4 * 400, (n - 1) // 4 * 533))
-small.save("moon-site/art/small.webp", quality=60, alpha_quality=70, method=5)

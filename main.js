@@ -11,7 +11,7 @@ const signed = (p) => { p.insertAdjacentHTML("beforeend", '<span class="signatur
 const drawing = (a) => page("drawn", `<img class="art" data-src="art/${a.id}.webp" alt="${a.alt}" width="1200" height="1600">`);
 
 const cover = page("cover", "");
-const pages = [page("endpaper", ""), drawing({ id: "drawing-0", alt: "A handwritten note: i'm an artist, crossed out, a designer, crossed out, a person who can't stop drawing. Hi, you found my sketchbook. Go slowly. simmi" }), ...ART.map(drawing)];
+const pages = [page("endpaper", ""), drawing({ id: "drawing-0", alt: "A handwritten note: i'm an artist, crossed out, a designer, crossed out, a person who can't stop drawing. Hi, you found my sketchbook. Go slowly. simmi, with a small crescent moon" }), ...ART.map(drawing)];
 const doodle = page("doodle", `<canvas role="img" aria-label="A blank page to draw on"></canvas><p>your turn</p><button type="button">erase</button>`);
 pages.push(signed(doodle));
 pages.forEach((p, i) => p.classList.toggle("l", i % 2 === 0));
@@ -84,18 +84,40 @@ const look = () => {
   (phone.matches ? line : root).style.setProperty("--through", through.toFixed(3));
   if (!phone.matches) line.style.removeProperty("--through"); // the line between the arrows, and how thick the pages lie on each side
 };
+// Puts pages in a slot, leaving alone any that is already there: taking it out and back would lay it out again.
+function show(slot, ...list) {
+  for (const el of [...slot.children]) if (!list.includes(el)) el.remove();
+  list.forEach((el) => { if (el.parentNode !== slot) slot.append(el); });
+}
 function settle() {
   book.classList.toggle("shut", at < 0);
   const pair = [pages[at * 2], pages[at * 2 + 1]];
-  left.replaceChildren(...(at < 0 ? [] : [pair[0]])); right.replaceChildren(at < 0 ? cover : pair[1]);
-  leaf.replaceChildren(); leaf.classList.remove("up");
+  show(left, ...(at < 0 ? [] : [pair[0]])); show(right, at < 0 ? cover : pair[1]);
+  for (const p of pair) if (p) p.inert = false;
+  leaf.replaceChildren(); leaf.classList.remove("up"); laid = null;
   if (at <= 0) side = 1; // the lining is not worth a stop
   book.classList.toggle("sewn", at % 3 === 1);
   look();
   $("#back").disabled = at < 0;
   $("#next").setAttribute("aria-label", at < 0 ? "open" : "next"); $("#back").setAttribute("aria-label", at === 0 ? "close" : "back");
   if (at < 0) return;
-  ready(at + 1); prepare();
+  ready(at + 1);
+  if (phone.matches && curl?.ok) for (const p of pages.slice(Math.max(0, at * 2 - 1), at * 2 + 4)) picture(p); // the ink is unpacked in the worker, so this holds nothing up
+  prepare();
+}
+// On phones the next page to turn is built while someone is still looking at this one, so that a tap only has to set it moving.
+let laid = null;
+function lay() {
+  if (busy || laid === at || !phone.matches || still.matches || at >= LAST) return;
+  const under = pages[at * 2 + 3];
+  leaf.replaceChildren(); board(at < 0 ? cover : pages[at * 2 + 1], pages[at * 2 + 2], at < 0);
+  leaf.querySelector(".front .page").classList.remove("blank");
+  if (at < 0) { // under the closed cover the lining is painted once as well: the first time takes a phone long enough to stop the cover halfway
+    const spare = document.createElement("div"); spare.className = "slot"; spare.inert = true; spare.append(copy(pages[0])); right.prepend(spare);
+    leaf.style.transform = "rotateY(0deg)"; leaf.classList.add("up");
+  }
+  under.inert = true; right.prepend(under); // the page below is painted ahead of time too
+  laid = at;
 }
 /* Pictures of whole pages, for the turning sheet. They are made ahead of time, while nothing is moving. */
 const FOLD = [[0, .42], [.012, .27], [.035, .15], [.08, .07], [.15, .02], [.24, 0], [.6, .008], [.9, .03], [1, .07]]; // the same shading as .page::after in style.css
@@ -177,7 +199,7 @@ async function picture(p) {
 }
 /* ---------- each drawing is sketched as its page arrives ---------- */
 const SKETCH = 2400, sketching = new Map(); // page -> { done: 0 to 1, on: whether the pen has started }
-let sheet = null, loose = [], painting = false, painted = 0;
+let sheet = null, painting = false, painted = 0;
 // The pen moves like a hand: it sets off quickly, slows over the details, lifts, then signs with a flick. The signature is the last .18 of the order.
 const NOTE = 6500; // the first page is written, not drawn: it takes longer, at an even pace
 const rhythm = (t) => t < .84 ? .82 * (1 - (1 - t / .84) ** 1.7) : .82 + .18 * ((t - .84) / .16) ** 1.8;
@@ -188,10 +210,10 @@ function sketch(p) { const s = sketching.get(p); if (s && !s.on) { s.on = true; 
 function paint() {
   if (!curl?.ok) { [...sketching.keys()].forEach(finish); return; }
   if (phone.matches) for (const [p, s] of sketching) if (s.on && p !== pages[at * 2 + side]) finish(p); // one page at a time
-  const flat = [left, right].map((half) => half.firstElementChild).filter((p) => sketching.get(p)?.on).map((p) => ({ left: p.classList.contains("l"), ink: inkFor(p) }));
+  const flat = [left, right].map((half) => half.lastElementChild).filter((p) => sketching.get(p)?.on).map((p) => ({ left: p.classList.contains("l"), ink: inkFor(p) }));
   const { W, H } = size();
   curl.fit(W, H, phone.matches ? (side ? "right" : "left") : "");
-  curl.draw(flat, sheet ? [{ ...sheet, frontInk: inkFor(sheet.pages[0]), backInk: inkFor(sheet.pages[1]) }] : loose);
+  curl.draw(flat, sheet ? [{ ...sheet, frontInk: inkFor(sheet.pages[0]), backInk: inkFor(sheet.pages[1]) }] : []);
 }
 function wake() {
   if (painting) return;
@@ -266,29 +288,18 @@ const spot = (shut, s) => shut ? -25 * SMALL : s ? -25 : 25; // how far the book
 const sized = (x, s) => `translate3d(${x}%, 0, 0) scale(${s})`;
 function place(x, s = 1) { place.x = x; place.s = s; book.style.transform = phone.matches ? sized(x, s) : ""; }
 place.x = -25; place.s = 1;
-// The graphics card runs this by itself, so nothing the page is busy with can make it stutter. The same goes for swing() and ripple().
+// The graphics card runs this by itself, so nothing the page is busy with can make it stutter. The same goes for swing().
 async function glide(to, duration) {
   if (!still.matches) {
-    flights = [book.animate([{ transform: sized(place.x, 1) }, { transform: sized(to, 1) }], { duration, easing: "cubic-bezier(.3, .1, .1, 1)", fill: "both" })];
+    flights = [book.animate([{ transform: sized(place.x, 1) }, { transform: sized(to, 1) }], { duration, easing: "cubic-bezier(.35, 0, .15, 1)", fill: "both" })];
     await flights[0].finished;
   }
   place(to);
   flights.forEach((f) => f.cancel()); flights = [];
 }
-let touring = 0;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-async function tour() { // once the left page is drawn, go on to the right one, unless someone is already doing something
-  const mine = ++touring, off = () => mine !== touring || !phone.matches || still.matches || busy || hand || at <= 0 || side;
-  if (off()) return;
-  const p = pages[at * 2];
-  await pause(900);
-  while (!off() && sketching.has(p)) await pause(60);
-  await pause(1100);
-  if (!off()) turn(1);
-}
 function reframe() {
   if (busy) return;
-  touring++;
   if (phone.matches) { place(spot(at < 0, side), at < 0 ? SMALL : 1); [...sketching.keys()].forEach(sketch); } else book.style.transform = "";
   look();
 }
@@ -336,85 +347,24 @@ function when(edge, e) { // the moment at which the free edge has come e of the 
 }
 // The cover opens in one movement: the board swings over while the book grows. On phones the pages turn this way too, and the book slides along.
 let flights = [];
-async function swing(forward, duration, lit, dim, lively, x, s) {
+const cloth = (el) => !!el.querySelector(".cloth");
+async function swing(forward, duration, lit, dim, x, s) {
   const steps = Array.from({ length: 17 }, (_, i) => i / 16), way = (list) => forward ? list : list.reverse();
-  const how = { duration, easing: "cubic-bezier(.5, .04, .16, 1)", fill: "both" };
+  const how = { duration, easing: cloth(leaf) ? "cubic-bezier(.5, .04, .16, 1)" : "cubic-bezier(.4, 0, .18, 1)", fill: "both" };
   const fall = (peak) => steps.map((t) => ({ opacity: Math.sin(Math.PI * clamp(t - peak + .5)) ** 1.6 * .8 * soft(t * 5) * soft((1 - t) * 5) }));
   const dimming = steps.map((t) => ({ opacity: Math.sin(Math.PI * t) * .3 }));
   flights = [
     leaf.animate(way([{ transform: "rotateY(0deg)" }, { transform: "rotateY(-180deg)" }]), how),
     lit.animate(dimming, how), dim.animate(dimming, how),
-    casts[0].animate(way(fall(.64)), how), ...(lively ? [] : [casts[1].animate(way(fall(.36)), how)]),
+    casts[0].animate(way(fall(.64)), how), casts[1].animate(way(fall(.36)), how),
   ];
   if (phone.matches) flights.push(book.animate([{ transform: sized(place.x, place.s) }, { transform: sized(x, s) }], how));
-  if (lively && stack && phone.matches) ripple();
   await Promise.all(flights.map((f) => f.finished));
-}
-// As the cover opens, the pages lift with it and ripple back down, the last of them settling just before the note is written.
-const flock = []; // { front, back }, small pictures of the pages, the top one first
-let stack = null; // on phones: the same sheets as elements, lying ready under the cover
-const lifted = (ms, i) => soft((ms - 230 - i * 45) / 620) * (.80 - i * .055) * (1 - soft((ms - 1330 + i * 125) / 640)); // how far sheet i has turned
-function ripple() {
-  const LONG = 1970, steps = Array.from({ length: 41 }, (_, k) => k / 40 * LONG);
-  book.classList.add("rippling");
-  [...stack.children].reverse().forEach((el, i) => {
-    const turned = steps.map((ms) => soft(lifted(ms, i)));
-    flights.push(
-      el.animate(turned.map((a) => ({ transform: `translateZ(${(stack.children.length - i) * .4}px) rotateY(${-180 * a}deg)` })), { duration: LONG, fill: "both" }),
-      el.querySelector("i").animate(turned.map((a) => ({ opacity: Math.sin(Math.PI * a) * .7 })), { duration: LONG, fill: "both" }));
-  });
-}
-async function gather() {
-  const all = await file("art/small.webp"), paper = await file("art/paper.webp"), { W, H } = size();
-  if (!all || !paper) return;
-  const w = 400, h = Math.round(w * H / W);
-  const sheetOf = (n, isLeft) => {
-    const c = document.createElement("canvas"); c.width = w; c.height = h;
-    const x = c.getContext("2d");
-    x.fillStyle = "#fdfaf4"; x.fillRect(0, 0, w, h);
-    if (n) x.drawImage(all, (n - 1) % 4 * 400, (n - 1 >> 2) * 533, 400, 533, 0, h - 533, 400, 533);
-    const g = x.createLinearGradient(isLeft ? w : 0, 0, isLeft ? 0 : w, 0);
-    for (const [s, a] of FOLD) g.addColorStop(s, `rgb(96 74 60 / ${a})`);
-    x.fillStyle = g; x.fillRect(0, 0, w, h);
-    return c;
-  };
-  const number = (i) => ART[i] ? +ART[i].id.split("-")[1] : 0;
-  const close = phone.matches, sheets = document.createElement("div"); sheets.className = "flock";
-  for (let i = 0; i < (close ? 4 : 6); i++) {
-    const pair = { front: sheetOf(i ? number(i * 2 - 1) : 0, false), back: sheetOf(number(i * 2), true) };
-    for (const pic of [pair.front, pair.back]) { await frames(1); if (!close) curl.warm(pic); }
-    if (!close) { flock.push(pair); continue; }
-    const el = document.createElement("div"); el.className = "sheet";
-    el.append(pair.front, document.createElement("i"), pair.back); sheets.prepend(el);
-  }
-  if (close) { book.append(sheets); stack = sheets; }
-}
-function flutter() {
-  const n = flock.length;
-  return new Promise((done) => {
-    let ms = 0, last = 0;
-    const tick = (now) => {
-      ms += last ? Math.min(50, now - last) * (queued ? 2.2 : 1) : 0; last = now;
-      // in front of the pages until it stands on edge, and behind them from then on
-      if (flights[0]?.effect.getComputedTiming().progress > .5) book.classList.remove("covering");
-      let busiest = 0;
-      loose = flock.map((pics, i) => {
-        const t = lifted(ms, i);
-        busiest = Math.max(busiest, t);
-        return { ...pics, t, forward: true };
-      }); // those that have landed stay, until the last one covers them
-      casts[1].style.opacity = busiest * .5;
-      paint();
-      if (ms < 1970) requestAnimationFrame(tick); else { loose = []; paint(); done(); }
-    };
-    requestAnimationFrame(tick);
-  });
 }
 const say = () => { $("#said").textContent = at < 0 ? "The sketchbook is closed." : phone.matches ? `Page ${at * 2 + side + 1} of ${pages.length}` : `Pages ${at * 2 + 1} and ${at * 2 + 2} of ${pages.length}`; };
 async function turn(by, hand) {
   const to = at + by;
   if (busy) { queued = Math.sign(by); flights.forEach((f) => f.updatePlaybackRate(2.2)); return; }
-  touring++;
   if (phone.matches && Math.abs(by) === 1 && at > 0 && side === (by > 0 ? 0 : 1)) { // the other page of this pair
     busy = true;
     const next = pages[at * 2 + 1 - side];
@@ -423,7 +373,7 @@ async function turn(by, hand) {
       if (await hold(hand, { side: 1 - side }, () => {}, true)) { side = 1 - side; look(); say(); sketch(next); }
     } else {
       side = 1 - side; look(); say();
-      await glide(spot(false, side), 560);
+      await glide(spot(false, side), 640);
       sketch(next);
     }
     busy = false; const q = queued; queued = 0;
@@ -443,13 +393,16 @@ async function turn(by, hand) {
   } else if (!still.matches) {
     if (close) { [...sketching.keys()].forEach(finish); paint(); }
     if (curl?.ok) for (const p of !cloth ? [under, arriving] : forward ? [under] : []) {
-      await Promise.race([picture(p), pause(close ? 60 : 4000)]); // a drawing that is not here yet is simply shown once it comes
+      if (!close) await Promise.race([picture(p), pause(4000)]); // on phones a drawing whose ink is not here yet is simply shown
       blank(p);
     }
-    board(...turning, cloth);
+    if (laid === at && by === 1) leaf.querySelector(".back .page").classList.toggle("blank", arriving.classList.contains("blank"));
+    else { leaf.replaceChildren(); board(...turning, cloth); }
+    laid = null;
   }
-  if (by > 0) right.replaceChildren(pages[to * 2 + 1]);
-  else left.replaceChildren(...(cloth ? [] : [pages[to * 2]]));
+  if (under) under.inert = false;
+  if (by > 0) show(right, pages[to * 2 + 1]);
+  else show(left, ...(cloth ? [] : [pages[to * 2]]));
   const before = side;
   side = to <= 0 ? 1 : by > 0 ? 0 : 1;
   if (!hand) {
@@ -474,9 +427,8 @@ async function turn(by, hand) {
     leaf.classList.add("up");
     if (hand) over = await hold(hand, { shut: to < 0, side }, (e) => pose(when((t) => (1 - Math.cos(Math.PI * soft(t))) / 2, e)));
     else if (cloth || close) {
-      const lively = cloth && forward && (close ? stack : flock.length && curl?.ok);
-      if (forward && !close) setTimeout(() => sketch(under), lively ? 1800 : 620);
-      await Promise.all([swing(forward, cloth ? 1150 : 720, lit, dim, lively, spot(to < 0, side), to < 0 ? SMALL : 1), lively && !close && flutter()]);
+      if (forward && !close) setTimeout(() => sketch(under), 620);
+      await swing(forward, cloth ? 1150 : 840, lit, dim, spot(to < 0, side), to < 0 ? SMALL : 1);
     } else await play(800, pose);
   }
   if (over) at = to; else side = before;
@@ -486,21 +438,22 @@ async function turn(by, hand) {
   flights.forEach((f) => f.cancel()); flights = [];
   for (const p of [...sketching.keys()]) if (!p.isConnected) finish(p);
   if (curl?.ok) paint();
-  book.classList.remove("covering", "rippling");
+  book.classList.remove("covering");
   if (close && over && at >= 0) sketch(pages[at * 2 + side]); // the pen starts once the page has landed
   casts.forEach((c) => { c.style.opacity = 0; });
   if (over) say();
-  if (at === 0) setTimeout(nudge, 8500);
+  if (at === 0 && !close) setTimeout(nudge, 8500);
   busy = false; prepare();
+  if (close) setTimeout(lay, 450);
   const q = queued; queued = 0;
-  if (q) turn(q); else if (by > 0 && !hand?.hint) tour();
+  if (q) turn(q);
 }
 
 // Once, if nobody has touched anything: the first page lifts a little at the corner, to show that it turns.
 let touched = false;
 for (const kind of ["pointerdown", "keydown", "wheel"]) addEventListener(kind, () => { touched = true; }, { capture: true, passive: true });
 function nudge() {
-  if (touched || busy || at !== 0 || still.matches || document.hidden) return;
+  if (touched || phone.matches || busy || at !== 0 || still.matches || document.hidden) return;
   touched = true;
   const pull = { by: 1, from: 0, x: 0, speed: 0, up: false, hint: true }, far = right.offsetWidth * (phone.matches ? .2 : .3);
   turn(1, pull);
@@ -571,7 +524,7 @@ addEventListener("wheel", (e) => {
   if (Math.abs(rolled) > 60) { turn(Math.sign(rolled)); rolled = 0; }
 }, { passive: true });
 
-// The cover shows for a moment, then opens.
+// The cover shows for a moment, then opens. On phones it waits for a tap.
 settle(); ready(0);
 if (phone.matches) place(spot(true), SMALL);
 // Everything heavy happens now, while the closed book lies still: once it opens, nothing should have to wait.
@@ -585,7 +538,6 @@ async function warmUp() {
     const c = await picture(p), ink = inkOf.get(p);
     for (const pic of [c, ink?.art, ink?.order]) if (pic && !curl.has(pic)) { await frames(1); curl.warm(pic); }
   }
-  await gather();
   const { W, H } = size();
   curl.fit(W, H, phone.matches ? "right" : "");
   // a rehearsal nobody sees: the first time the graphics card draws something it can take most of a second
@@ -593,12 +545,12 @@ async function warmUp() {
   const ink = [inkFor(pages[1]), inkFor(pages[2])], [front, back] = [pictures.get(blanks[1])?.canvas, pictures.get(blanks[0])?.canvas];
   for (const t of [.2, .5, .8]) {
     if (busy) break;
-    curl.draw([{ left: false, ink: { ...ink[0], done: .5 } }], !front ? [] : [{ front, back, frontInk: ink[0], backInk: ink[1], t, forward: true }, ...flock.map((f, i) => ({ ...f, t: t * (1 - i * .1), forward: true }))]);
+    curl.draw([{ left: false, ink: { ...ink[0], done: .5 } }], !front ? [] : [{ front, back, frontInk: ink[0], backInk: ink[1], t, forward: true }]);
     await frames(2);
   }
   if (!busy) curl.clear();
   await frames(2);
   book.classList.remove("warming");
 }
-const warmed = warmUp().catch(() => {});
-Promise.all([pause(1200), Promise.race([warmed, pause(5000)])]).then(() => { if (!started) turn(1); });
+const warmed = warmUp().catch(() => {}).then(lay);
+Promise.all([pause(1200), Promise.race([warmed, pause(5000)])]).then(() => { if (!started && !phone.matches) turn(1); }); // on phones nothing moves until it is touched
