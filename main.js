@@ -10,7 +10,7 @@ const page = (cls, html) => { const el = document.createElement("section"); el.c
 const signed = (p) => { p.insertAdjacentHTML("beforeend", '<span class="signature"></span>'); return p; };
 const drawing = (a) => page("drawn", `<img class="art" data-src="art/${a.id}.webp" alt="${a.alt}" width="1200" height="1600">`);
 
-const cover = page("cover", "");
+const cover = $("#right .cover"); // in the page from the start, so that it shows before any script has run
 const pages = [page("endpaper", ""), drawing({ id: "drawing-0", alt: "A handwritten note: i'm an artist, crossed out, a designer, crossed out, a person who can't stop drawing. Hi, you found my sketchbook. Go slowly. simmi, with a small crescent moon" }), ...ART.map(drawing)];
 const doodle = page("doodle", `<canvas role="img" aria-label="A blank page to draw on"></canvas><p>your turn</p><button type="button">erase</button>`);
 pages.push(signed(doodle));
@@ -162,6 +162,13 @@ async function inkFile(p, src, width) {
   return inkFile[key] ??= fetchInk(p, src, width, had).finally(() => { delete inkFile[key]; });
 }
 async function fetchInk(p, src, width, had) {
+  if (curl?.load) {
+    const mine = curl, id = await mine.load(src, src.replace("drawing-", "order-"), width);
+    if (!id || mine !== curl) return null;
+    if (had) mine.drop(had.art);
+    const ink = { art: id, order: null, width }; inkOf.set(p, ink);
+    return ink;
+  }
   const [art, order] = await Promise.all([shrink(src, width), shrink(src.replace("drawing-", "order-"))]);
   if (!art || !order) return null;
   if (had) { curl?.drop(had.art); curl?.drop(had.order); }
@@ -310,6 +317,15 @@ function reframe() {
   if (phone.matches) { place(spot(at < 0, side), at < 0 ? SMALL : 1); [...sketching.keys()].forEach(sketch); } else book.style.transform = "";
   look();
 }
+// A phone turned on its side becomes a small laptop, which needs the other way of drawing.
+async function remake() {
+  while (busy) await pause(100);
+  [...sketching.keys()].forEach(finish);
+  curl?.end(); curl = null; inkOf.clear(); pictures.clear();
+  for (const key in inkFile) delete inkFile[key];
+  await warmUp().catch(() => {});
+}
+phone.addEventListener("change", remake);
 addEventListener("resize", reframe); phone.addEventListener("change", reframe);
 
 /* ---------- a page held by a finger ---------- */
@@ -541,16 +557,20 @@ async function warmUp() {
   // the cover comes first: on a slow connection nothing else should compete with it
   if (document.readyState !== "complete") await Promise.race([new Promise((r) => addEventListener("load", r, { once: true })), pause(4000)]);
   ready(Math.max(0, at)); await frames(2);
-  if (!still.matches) await wakeCard();
-  curl = still.matches ? null : await Curl.make(book, phone.matches);
+  if (still.matches) return;
+  const close = phone.matches;
+  let made = close ? Ink.make(book) : null;
+  if (!made) { await wakeCard(); made = await Curl.make(book, close); }
+  curl = made;
   if (!curl) return;
-  if (started) { if (!busy) prepare(); return; } // someone was quicker
+  if (started) { if (!busy && at >= 0) prepare(); return; } // someone was quicker
   for (const p of [pages[1], pages[2], pages[3]]) {
     const c = await picture(p), ink = inkOf.get(p);
     for (const pic of [c, ink?.art, ink?.order]) if (pic && !curl.has(pic)) { await frames(1); curl.warm(pic); }
   }
   const { W, H } = size();
   curl.fit(W, H, phone.matches ? "right" : "");
+  if (close) return;
   // a rehearsal nobody sees: the first time the graphics card draws something it can take most of a second
   book.classList.add("warming");
   const ink = [inkFor(pages[1]), inkFor(pages[2])], [front, back] = [pictures.get(blanks[1])?.canvas, pictures.get(blanks[0])?.canvas];

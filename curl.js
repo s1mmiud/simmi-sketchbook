@@ -146,6 +146,7 @@ const Curl = {
         for (let i = 0; i < 24; i++) along += Math.cos(bend((i + .5) / 24, .5, t, forward)) / 24;
         return (1 - along) / 2;
       },
+      end() { lost = true; gl.getExtension("WEBGL_lose_context")?.loseContext(); canvas.remove(); },
       clear() { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); },
     };
   },
