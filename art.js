@@ -1,5 +1,6 @@
 // Her drawings, one to a page, in order: the first is a left page, the next a right page, and so on.
 // They have no names, on purpose. id matches the print in /art.
+// Keep an odd number of them: the page after the last is the one visitors draw on, and it is a right page.
 // signed: the drawing already has her own signature on it, so the page does not add one.
 const ART = [
   { id: "drawing-1",
@@ -26,4 +27,6 @@ const ART = [
     alt: "Stencil portrait of a woman with long dark hair and folded shoulders, after the Mona Lisa" },
   { id: "drawing-4",
     alt: "Portrait of a person with long hair, in quick, scratchy marker strokes" },
+  { id: "drawing-13",
+    alt: "Stencil portrait of a man with a moustache, half of his face in solid black shadow" },
 ];

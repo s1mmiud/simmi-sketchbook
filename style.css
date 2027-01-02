@@ -42,6 +42,7 @@ main { position: relative; z-index: 1; height: 100vh; height: 100svh; display: f
 .face > i { position: absolute; inset: 0; background: #33261d; opacity: 0; }
 .curl { position: absolute; z-index: 4; pointer-events: none; }
 .covering .curl { z-index: 2; }
+.warming .curl { opacity: .004; }
 /* the shadow a turning page throws on the ones beneath */
 .cast { position: absolute; inset: 0; z-index: 2; opacity: 0; pointer-events: none; will-change: opacity; background: linear-gradient(90deg, rgb(84 58 50 / .42), rgb(84 58 50 / .13) 45%, transparent 85%); }
 .left .cast { background: linear-gradient(-90deg, rgb(84 58 50 / .42), rgb(84 58 50 / .13) 45%, transparent 85%); }
@@ -51,7 +52,11 @@ main { position: relative; z-index: 1; height: 100vh; height: 100svh; display: f
 .page::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgb(96 74 60 / 0.42) 0%, rgb(96 74 60 / 0.27) 1.2%, rgb(96 74 60 / 0.15) 3.5%, rgb(96 74 60 / 0.07) 8%, rgb(96 74 60 / 0.02) 15%, rgb(96 74 60 / 0) 24%, rgb(96 74 60 / 0.008) 60%, rgb(96 74 60 / 0.03) 90%, rgb(96 74 60 / 0.07) 100%); } /* the paper rises out of the fold, then lies down towards its edge */
 .page.l { border-radius: 3px 0 0 3px; }
 .page.l::after { background: linear-gradient(-90deg, rgb(96 74 60 / 0.42) 0%, rgb(96 74 60 / 0.27) 1.2%, rgb(96 74 60 / 0.15) 3.5%, rgb(96 74 60 / 0.07) 8%, rgb(96 74 60 / 0.02) 15%, rgb(96 74 60 / 0) 24%, rgb(96 74 60 / 0.008) 60%, rgb(96 74 60 / 0.03) 90%, rgb(96 74 60 / 0.07) 100%); }
-.endpaper { background: var(--teal) url(art/endpaper.webp) center / cover; }
+.endpaper { background: var(--teal) url(art/endpaper.webp) center / cover; box-shadow: inset 0 0 0 1px rgb(0 20 24 / .35); }
+/* pasted to the board: no pages lie under it, and its fold falls into green shadow */
+.page.endpaper::after { background: linear-gradient(90deg, rgb(0 18 22 / .72), rgb(0 18 22 / .42) 1.6%, rgb(0 18 22 / .2) 4.5%, rgb(0 18 22 / .07) 10%, rgb(160 220 220 / .05) 17%, transparent 34%, transparent 88%, rgb(0 18 22 / .16)); }
+.page.endpaper.l::after { background: linear-gradient(-90deg, rgb(0 18 22 / .72), rgb(0 18 22 / .42) 1.6%, rgb(0 18 22 / .2) 4.5%, rgb(0 18 22 / .07) 10%, rgb(160 220 220 / .05) 17%, transparent 34%, transparent 88%, rgb(0 18 22 / .16)); }
+.half:has(.slot > .endpaper)::after { display: none; }
 /* her own sketchbook: the Almond Blossom print */
 .cover { inset: calc(var(--board) * -1) calc(var(--board) * -1) calc(var(--board) * -1) 0; background: url(art/almond-blossom.webp) center / cover; border-radius: 2px 7px 7px 2px; box-shadow: inset -1px -1px 1px rgb(0 20 26 / .5), inset 1px 1px 1px rgb(255 255 255 / .35); }
 .cover::after { background: linear-gradient(90deg, rgb(0 24 30 / .5), rgb(255 255 255 / .22) 1.4%, transparent 3.4%, rgb(0 24 30 / .42) 5.4%, rgb(255 255 255 / .2) 6.6%, transparent 9%), repeating-linear-gradient(0deg, rgb(255 255 255 / .05) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgb(0 20 26 / .07) 0 1px, transparent 1px 3px), linear-gradient(115deg, rgb(255 255 255 / .16), transparent 38%, rgb(0 24 30 / .18)); }

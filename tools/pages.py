@@ -17,7 +17,7 @@ BIGGER = {2: 1.16}  # a touch larger than the others
 EDGE = {2: (1, 1), 4: (.5, 1), 7: (0, 0)}
 # where the signature goes, when the bottom outside corner is taken. Drawing 10 has her own
 SIGN = {2: (170, 1504), 4: (1030, 150), 7: (640, 1504), 10: None}
-LEFT = {1, 11, 7, 9, 6, 5}
+LEFT = {1, 11, 7, 9, 6, 5, 13}
 
 
 def lay(n):
@@ -67,9 +67,20 @@ def opening():
     rng = np.random.default_rng(4)
     page, when, now = np.zeros((H, W)), np.full((H // 2, W // 2), np.inf), 0.
 
+    def drift(size):  # smooth noise, about -1 to 1
+        n = nd.gaussian_filter(rng.standard_normal((H // 2, W // 2)), size / 2)
+        return nd.zoom(n / n.std() / 2, 2, order=1)
+
+    # no letter is quite like the last one
+    Y, X = np.mgrid[:H, :W].astype(float)
+    shaken = [Y + 5 * drift(60) + .7 * drift(16), X + 5 * drift(60) + .7 * drift(16)]
+
     def put(img, seeds=None, speed=1.):
         nonlocal page, when, now
-        a = np.asarray(img, float) / 255
+        ys, xs = np.nonzero(np.asarray(img))
+        box = np.s_[max(0, ys.min() - 24):ys.max() + 24, max(0, xs.min() - 24):xs.max() + 24]
+        a = np.zeros((H, W))
+        a[box] = nd.map_coordinates(np.asarray(img, float) / 255, [s[box] for s in shaken], order=1)
         page = np.maximum(page, a)
         ink = a.reshape(H // 2, 2, W // 2, 2).max((1, 3)) > .2
         label, n = nd.label(ink, np.ones((3, 3)))
@@ -81,21 +92,29 @@ def opening():
             when[part] = np.minimum(when[part], now + far)
             now += far.max() + 3
 
+    crossed = 0
     for text, size, x, y in HELLO:
         font = ImageFont.truetype("C:/Windows/Fonts/Inkfree.ttf", size)
         begun = None
+        start = x
         for c in text:
             if c == "~" and begun is None:
                 begun = x
             elif c == "~":  # crossed out: there and back, in one go
                 now += 45
                 img = Image.new("L", (W * 2, H * 2))
-                u = np.linspace(0, 1, 260)
-                across = np.where(u < .5, u * 2, 2 - u * 2)
-                mid = y - size * .24
-                px = begun - 18 + (x - begun + 30) * across
-                py = mid + 13 - 26 * u + 7 * np.sin(u * 17) + rng.uniform(-3, 3)
-                ImageDraw.Draw(img).line([(a * 2, b * 2) for a, b in zip(px, py)], fill=255, width=17, joint="curve")
+                # a quick scribble: the pen lands hard, skids, and leaves thin
+                turns = crossed = 3 if crossed else 2
+                u = np.linspace(0, 1, 900)
+                leg = u * turns
+                across = np.abs((leg + 1) % 2 - 1)
+                px = begun - 16 + (x - begun + 30) * (.03 + .94 * across + .03 * np.sin(leg * 2.1))
+                lean = np.interp(leg, [0, 1, 2, 3], [-17, -3, 15, 6] if turns == 2 else [-15, 1, 12, -12])
+                py = y - size * .25 + lean + 2.2 * np.sin(u * 19) - 5 * np.sin(np.pi * across)
+                thick = 4.4 - 1.1 * np.abs(np.sin(np.pi * leg)) - 1.6 * np.clip(u * 8 - 7, 0, 1) + .7 * np.clip(1 - u * 20, 0, 1)
+                pen = ImageDraw.Draw(img)
+                for a, b, w in zip(px * 2, py * 2, thick * 2):
+                    pen.ellipse((a - w, b - w, a + w, b + w), fill=255)
                 put(img.resize((W, H), Image.LANCZOS), "line", 3.2)
                 now += 70
                 begun = None
@@ -103,13 +122,19 @@ def opening():
                 x += font.getlength(c) * 1.05; now += 10
             else:
                 img = Image.new("L", (W, H))
-                ImageDraw.Draw(img).text((x, y + rng.uniform(-.018, .018) * size), c, font=font, fill=255, anchor="ls", stroke_width=2 if size > 100 else 1)
-                put(img.rotate(rng.uniform(-1.6, 1.6), Image.BICUBIC, center=(x, y)), None, 1 if size > 100 else .8)
-                x += font.getlength(c) * 1.01
+                ImageDraw.Draw(img).text((x, y + rng.uniform(-.028, .028) * size - (x - start) * .012), c, font=font.font_variant(size=round(size * rng.uniform(.95, 1.06))), fill=255, anchor="ls", stroke_width=2 if size > 100 else 1)
+                put(img.rotate(rng.uniform(-3.2, 3.2), Image.BICUBIC, center=(x, y)), None, 1 if size > 100 else .8)
+                x += font.getlength(c) * rng.uniform(.98, 1.035)
         now += 90 if y == 980 else 20
     done = np.isfinite(when)
     near = nd.distance_transform_edt(~done, return_distances=False, return_indices=True)
-    return page * .94, (when / now)[tuple(near)]
+    # ink: the line swells where the pen pressed and slowed, pools at its edges and runs a little dry in places
+    near_edge = nd.gaussian_filter(page, 1)
+    page = np.clip((near_edge - .56 + .15 * drift(26) + .05 * drift(5)) / .34 + .5, 0, 1)
+    core = nd.gaussian_filter(page, 3)
+    wet = .95 + .07 * drift(22) + .05 * drift(3) - .07 * np.clip((core - .6) / .4, 0, 1)
+    feather = .05 * nd.gaussian_filter(page, 1.8) * (1 - page)  # a breath of ink soaked into the paper
+    return np.clip(page * np.clip(wet, .72, .98) + feather, 0, 1), (when / now)[tuple(near)]
 
 
 def order(ink, sign):
@@ -155,7 +180,7 @@ def order(ink, sign):
     return t[tuple(near)]
 
 
-for n in [int(v) for v in sys.argv[1:]] or range(13):
+for n in [int(v) for v in sys.argv[1:]] or range(14):
     ink, sign = (lay(n), signature(n)) if n else (np.zeros((H, W)), None)
     if not n:
         ink, when = opening()
@@ -169,3 +194,10 @@ for n in [int(v) for v in sys.argv[1:]] or range(13):
     Image.fromarray(out).save(f"moon-site/art/drawing-{n}.webp", quality=80, alpha_quality=80, method=5)
     Image.fromarray(((order(ink, sign) if n else when) * 255).clip(0, 255).astype("uint8")).convert("RGB").save(f"moon-site/art/order-{n}.webp", quality=88, method=5, lossless=not n)
     print(n)
+
+# the first twelve, small, on one sheet: for the pages that flutter past as the cover opens
+small = Image.new("RGBA", (1600, 1599))
+for n in range(1, 13):
+    one = Image.open(f"moon-site/art/drawing-{n}.webp").convert("RGBA").resize((400, 533), Image.LANCZOS)
+    small.paste(one, ((n - 1) % 4 * 400, (n - 1) // 4 * 533))
+small.save("moon-site/art/small.webp", quality=60, alpha_quality=70, method=5)

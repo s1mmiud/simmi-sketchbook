@@ -38,8 +38,8 @@ const Curl = {
         vec3 page = mix(facing ? texture2D(front, p).rgb : texture2D(back, p).rgb, pen, ink);
         float s = sin(angle), c = abs(cos(angle));
         // light comes from the upper left: the front catches it as it lifts, the back is turned from it
-        float light = facing ? min(1.0, c + .62 * s) : c + .30 * s;
-        light = mix(1.0, light, .60) - .05 * s * (1.0 - at.x);
+        float light = facing ? min(1.0, c + .62 * s) : c + .46 * s;
+        light = mix(1.0, light, .52) - .05 * s * (1.0 - at.x);
         gl_FragColor = vec4(page * light + .035 * s * s * (facing ? 1.0 : 0.0), 1.0);
       }`));
     gl.linkProgram(prog);
@@ -73,10 +73,11 @@ const Curl = {
     const none = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, none);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     const soft = (x) => { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * x * (x * (x * 6 - 15) + 10); };
+    const STIFF = .15; // how far the spine side trails behind the free edge: small for card, large for tissue
     // the angle of the paper, u of the way from spine to free edge and v of the way down. The lower corner is picked up first
     const bend = (u, v, t, forward) => {
-      const go = t, late = .30 * (1 - u) + .035 - .07 * (v - .5) * u;
-      const a = go >= 1 ? Math.PI : Math.PI * soft((go - late) / (1 - .37));
+      const go = t, late = STIFF * (1 - u) + .025 - .05 * (v - .5) * u;
+      const a = go >= 1 ? Math.PI : Math.PI * soft((go - late) / (1 - STIFF - .05));
       return forward ? a : Math.PI - a;
     };
     let W = 0, H = 0, K = 0, V = 0, shape = "", lost = false;
@@ -101,15 +102,15 @@ const Curl = {
         for (let j = 0, n = 0; j <= ACROSS; j++) for (let i = 0; i <= ALONG; i++) { uvs[n++] = i / ALONG; uvs[n++] = j / ACROSS; }
         gl.bindBuffer(gl.ARRAY_BUFFER, uvBuffer); gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
       },
-      // flat: pages being sketched where they lie, { left, ink }. sheet: the one turning, { front, back, frontInk, backInk, t, forward }.
+      // flat: pages being sketched where they lie, { left, ink }. sheets: the ones turning, top one first, each { front, back, frontInk, backInk, t, forward }.
       // ink: { art, order, done }. t: how far the turn has come, 0 to 1.
       // x: how far the book has slid, in pixels. The canvas is moved back by as much, so that it stays over the screen
-      draw(x, flat, sheet) {
+      draw(x, flat, sheets) {
         canvas.style.transform = V ? `translate3d(${-x}px, 0, 0)` : "";
         gl.uniform1f(spot.shift, V ? x : 0);
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         for (const { left, ink } of flat) this.mesh(left ? 1 : 0, true, 0, { [left ? "backInk" : "frontInk"]: ink });
-        if (sheet) this.mesh(sheet.t, sheet.forward, .4, sheet);
+        sheets.forEach((s, i) => this.mesh(s.t, s.forward, .4 * (sheets.length - i), s));
       },
       mesh(t, forward, lift, { front, back, frontInk, backInk }) {
         gl.uniform1f(spot.only, front ? 0 : 1);

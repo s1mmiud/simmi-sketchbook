@@ -13,7 +13,7 @@ const drawing = (a) => page("drawn", `<img class="art" data-src="art/${a.id}.web
 const cover = page("cover", "");
 const pages = [page("endpaper", ""), drawing({ id: "drawing-0", alt: "A handwritten note: i'm an artist, crossed out, a designer, crossed out, a person who can't stop drawing. Hi, you found my sketchbook. Go slowly. simmi" }), ...ART.map(drawing)];
 const doodle = page("doodle", `<canvas role="img" aria-label="A blank page to draw on"></canvas><p>your turn</p><button type="button">erase</button>`);
-pages.push(signed(doodle), page("endpaper", ""));
+pages.push(signed(doodle));
 pages.forEach((p, i) => p.classList.toggle("l", i % 2 === 0));
 const LAST = pages.length / 2 - 1;
 
@@ -75,7 +75,10 @@ function ready(k) { // fetch this pair, and the next, before they are needed
   }
 }
 const look = () => {
-  const through = at < 0 ? 0 : phone.matches ? (at * 2 + side - 1) / (LAST * 2 - 1) : at / LAST;
+  const end = at === LAST && (!phone.matches || side === 1);
+  $("#next").hidden = end; book.classList.toggle("last", end);
+  document.querySelectorAll("[data-to]").forEach((b) => { b.hidden = !end; });
+  const through = at < 0 ? 0 : phone.matches ? (at * 2 + side - 1) / (LAST * 2) : at / LAST;
   document.documentElement.style.setProperty("--through", through.toFixed(3)); // the line between the arrows, and how thick the pages lie on each side
 };
 function settle() {
@@ -83,17 +86,17 @@ function settle() {
   const pair = [pages[at * 2], pages[at * 2 + 1]];
   left.replaceChildren(...(at < 0 ? [] : [pair[0]])); right.replaceChildren(at < 0 ? cover : pair[1]);
   leaf.replaceChildren(); leaf.classList.remove("up");
-  if (at <= 0) side = 1; else if (at === LAST) side = 0; // the lining at either end is not worth a stop
+  if (at <= 0) side = 1; // the lining is not worth a stop
   book.classList.toggle("sewn", at % 3 === 1);
   look();
-  $("#back").disabled = at < 0; $("#next").hidden = at === LAST; book.classList.toggle("last", at === LAST);
-  document.querySelectorAll("[data-to]").forEach((b) => { b.hidden = at !== LAST; });
+  $("#back").disabled = at < 0;
   $("#next").setAttribute("aria-label", at < 0 ? "open" : "next"); $("#back").setAttribute("aria-label", at === 0 ? "close" : "back");
   if (at < 0) return;
   ready(at + 1); prepare();
 }
 /* Pictures of whole pages, for the turning sheet. They are made ahead of time, while nothing is moving. */
 const FOLD = [[0, .42], [.012, .27], [.035, .15], [.08, .07], [.15, .02], [.24, 0], [.6, .008], [.9, .03], [1, .07]]; // the same shading as .page::after in style.css
+const LINED = [[0, .72], [.016, .42], [.045, .2], [.1, .07], [.17, "rgb(160 220 220 / .05)"], [.34, 0], [.88, 0], [1, .16]].map(([s, a]) => [s, typeof a === "string" ? a : `rgb(0 18 22 / ${a})`]);
 const files = {}, pictures = new Map(), inkOf = new Map(), blanks = [page("drawn l", ""), page("drawn", "")];
 const file = (src) => files[src] ??= new Promise((ok) => { const i = new Image(); i.onload = () => i.decode().then(() => ok(i), () => ok(i)); i.onerror = () => { delete files[src]; ok(null); }; i.src = src; });
 let room = null; // the size of a page, measured once rather than in every frame
@@ -160,7 +163,7 @@ async function picture(p) {
     x.globalAlpha = .85; x.drawImage(line, l, t, w, h); x.drawImage(sign, l, t, w, h); x.globalAlpha = 1;
   }
   const g = x.createLinearGradient(isLeft ? W : 0, 0, isLeft ? 0 : W, 0);
-  for (const [s, a] of FOLD) g.addColorStop(s, `rgb(96 74 60 / ${a})`);
+  for (const [s, a] of lining ? LINED : FOLD) g.addColorStop(s, typeof a === "string" ? a : `rgb(96 74 60 / ${a})`);
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   if (had) curl?.drop(had.canvas);
   pictures.set(p, { key, canvas: c });
@@ -168,7 +171,7 @@ async function picture(p) {
 }
 /* ---------- each drawing is sketched as its page arrives ---------- */
 const SKETCH = 2400, sketching = new Map(); // page -> { done: 0 to 1, on: whether the pen has started }
-let sheet = null, painting = false, painted = 0;
+let sheet = null, loose = [], painting = false, painted = 0;
 // The pen moves like a hand: it sets off quickly, slows over the details, lifts, then signs with a flick. The signature is the last .18 of the order.
 const NOTE = 6500; // the first page is written, not drawn: it takes longer, at an even pace
 const rhythm = (t) => t < .84 ? .82 * (1 - (1 - t / .84) ** 1.7) : .82 + .18 * ((t - .84) / .16) ** 1.8;
@@ -181,7 +184,7 @@ function paint() {
   const flat = [left, right].map((half) => half.firstElementChild).filter((p) => sketching.get(p)?.on).map((p) => ({ left: p.classList.contains("l"), ink: inkFor(p) }));
   const { W, H } = size();
   curl.fit(W, H, phone.matches ? innerWidth : 0);
-  curl.draw(phone.matches ? place.x / 50 * W : 0, flat, sheet && { ...sheet, frontInk: inkFor(sheet.pages[0]), backInk: inkFor(sheet.pages[1]) });
+  curl.draw(phone.matches ? place.x / 50 * W : 0, flat, sheet ? [{ ...sheet, frontInk: inkFor(sheet.pages[0]), backInk: inkFor(sheet.pages[1]) }] : loose);
 }
 function wake() {
   if (painting) return;
@@ -274,7 +277,7 @@ function glide(to, duration) {
 let touring = 0;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function tour() { // once the left page is drawn, go on to the right one, unless someone is already doing something
-  const mine = ++touring, off = () => mine !== touring || !phone.matches || still.matches || busy || hand || at <= 0 || at === LAST || side;
+  const mine = ++touring, off = () => mine !== touring || !phone.matches || still.matches || busy || hand || at <= 0 || side;
   if (off()) return;
   const p = pages[at * 2];
   await pause(900);
@@ -332,7 +335,7 @@ function when(edge, e) { // the moment at which the free edge has come e of the 
 }
 // The cover opens in one movement, which the graphics card runs by itself: the board swings over while the book grows.
 let flights = [];
-async function swing(forward, duration, lit, dim) {
+async function swing(forward, duration, lit, dim, lively) {
   const steps = Array.from({ length: 17 }, (_, i) => i / 16), way = (list) => forward ? list : list.reverse();
   const how = { duration, easing: "cubic-bezier(.5, .04, .16, 1)", fill: "both" };
   const fall = (peak) => steps.map((t) => ({ opacity: Math.sin(Math.PI * clamp(t - peak + .5)) ** 1.6 * .8 * soft(t * 5) * soft((1 - t) * 5) }));
@@ -340,17 +343,61 @@ async function swing(forward, duration, lit, dim) {
   flights = [
     leaf.animate(way([{ transform: "rotateY(0deg)" }, { transform: "rotateY(-180deg)" }]), how),
     lit.animate(dimming, how), dim.animate(dimming, how),
-    casts[0].animate(way(fall(.64)), how), casts[1].animate(way(fall(.36)), how),
+    casts[0].animate(way(fall(.64)), how), ...(lively ? [] : [casts[1].animate(way(fall(.36)), how)]),
   ];
   if (phone.matches) flights.push(book.animate(way([{ transform: sized(spot(true), SMALL) }, { transform: sized(spot(false, 1), 1) }]), how));
   await Promise.all(flights.map((f) => f.finished));
+}
+// As the cover opens, the pages lift with it and ripple back down, the last of them settling just before the note is written.
+const flock = []; // { front, back }, small pictures of the pages, the top one first
+async function gather() {
+  const all = await file("art/small.webp"), paper = await file("art/paper.webp"), { W, H } = size();
+  if (!all || !paper) return;
+  const w = 400, h = Math.round(w * H / W);
+  const sheetOf = (n, isLeft) => {
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const x = c.getContext("2d");
+    x.fillStyle = "#fdfaf4"; x.fillRect(0, 0, w, h);
+    if (n) x.drawImage(all, (n - 1) % 4 * 400, (n - 1 >> 2) * 533, 400, 533, 0, h - 533, 400, 533);
+    const g = x.createLinearGradient(isLeft ? w : 0, 0, isLeft ? 0 : w, 0);
+    for (const [s, a] of FOLD) g.addColorStop(s, `rgb(96 74 60 / ${a})`);
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+    return c;
+  };
+  const number = (i) => ART[i] ? +ART[i].id.split("-")[1] : 0;
+  for (let i = 0; i < 6; i++) {
+    const pair = { front: sheetOf(i ? number(i * 2 - 1) : 0, false), back: sheetOf(number(i * 2), true) };
+    for (const pic of [pair.front, pair.back]) { await frames(1); curl.warm(pic); }
+    flock.push(pair);
+  }
+}
+function flutter() {
+  const n = flock.length;
+  return new Promise((done) => {
+    let ms = 0, last = 0;
+    const tick = (now) => {
+      ms += last ? Math.min(50, now - last) * (queued ? 2.2 : 1) : 0; last = now;
+      // in front of the pages until it stands on edge, and behind them from then on
+      if (flights[0]?.effect.getComputedTiming().progress > .5) book.classList.remove("covering");
+      let busiest = 0;
+      loose = flock.map((pics, i) => {
+        const up = soft((ms - 230 - i * 45) / 620), down = soft((ms - 1330 + i * 125) / 640), t = up * (.80 - i * .055) * (1 - down);
+        busiest = Math.max(busiest, t);
+        return { ...pics, t, forward: true };
+      }); // those that have landed stay, until the last one covers them
+      casts[1].style.opacity = busiest * .5;
+      paint();
+      if (ms < 1970) requestAnimationFrame(tick); else { loose = []; paint(); done(); }
+    };
+    requestAnimationFrame(tick);
+  });
 }
 const say = () => { $("#said").textContent = at < 0 ? "The sketchbook is closed." : phone.matches ? `Page ${at * 2 + side + 1} of ${pages.length}` : `Pages ${at * 2 + 1} and ${at * 2 + 2} of ${pages.length}`; };
 async function turn(by, hand) {
   const to = at + by;
   if (busy) { queued = Math.sign(by); flights.forEach((f) => f.updatePlaybackRate(2.2)); return; }
   touring++;
-  if (phone.matches && Math.abs(by) === 1 && at > 0 && at < LAST && side === (by > 0 ? 0 : 1)) { // the other page of this pair
+  if (phone.matches && Math.abs(by) === 1 && at > 0 && side === (by > 0 ? 0 : 1)) { // the other page of this pair
     busy = true;
     const next = pages[at * 2 + 1 - side];
     if (hand) {
@@ -380,7 +427,7 @@ async function turn(by, hand) {
   if (by > 0) right.replaceChildren(pages[to * 2 + 1]);
   else left.replaceChildren(...(cloth ? [] : [pages[to * 2]]));
   const before = side, slide = place.x;
-  side = to <= 0 ? 1 : to === LAST ? 0 : by > 0 ? 0 : 1;
+  side = to <= 0 ? 1 : by > 0 ? 0 : 1;
   if (!hand) {
     look(); book.classList.toggle("closed", to < 0);
     if (phone.matches && !curved && !cloth) glide(spot(false, side), 800);
@@ -395,7 +442,7 @@ async function turn(by, hand) {
   } : null;
   if (curved) {
     if (hand) over = await hold(hand, { shut: to < 0, side }, (e) => frame(when((t) => forward ? curl.edge(t, true) : 1 - curl.edge(t, false), e)));
-    else await play(phone.matches ? 880 : 1050, (t) => { // on phones the book slides along with the edge of the page
+    else await play(phone.matches ? 680 : 760, (t) => { // on phones the book slides along with the edge of the page
       if (phone.matches) place(slide + (spot(false, side) - slide) * (forward ? curl.edge(t, true) : 1 - curl.edge(t, false)));
       frame(t);
     });
@@ -407,8 +454,9 @@ async function turn(by, hand) {
     leaf.classList.add("up");
     if (hand) over = await hold(hand, { shut: to < 0, side }, (e) => pose(when((t) => (1 - Math.cos(Math.PI * soft(t))) / 2, e)));
     else if (cloth) {
-      if (forward) setTimeout(() => sketch(under), 620);
-      await swing(forward, 1150, lit, dim);
+      const lively = forward && flock.length && curl?.ok;
+      if (forward) setTimeout(() => sketch(under), lively ? 1800 : 620);
+      await Promise.all([swing(forward, 1150, lit, dim, lively), lively && flutter()]);
       if (phone.matches) place(spot(to < 0, 1), to < 0 ? SMALL : 1);
     } else await play(800, pose);
   }
@@ -516,9 +564,20 @@ async function warmUp() {
     const c = await picture(p), ink = inkOf.get(p);
     for (const pic of [c, ink?.art, ink?.order]) if (pic && !curl.has(pic)) { await frames(1); curl.warm(pic); }
   }
+  await gather();
   const { W, H } = size();
   curl.fit(W, H, phone.matches ? innerWidth : 0);
-  if (!busy) { curl.draw(0, [{ left: false, ink: { ...inkFor(pages[1]), done: 0 } }], null); await frames(2); }
+  // a rehearsal nobody sees: the first time the graphics card draws something it can take most of a second
+  book.classList.add("warming");
+  const ink = [inkFor(pages[1]), inkFor(pages[2])], [front, back] = [pictures.get(blanks[1])?.canvas, pictures.get(blanks[0])?.canvas];
+  for (const t of [.2, .5, .8]) {
+    if (busy) break;
+    curl.draw(phone.matches ? place.x / 50 * W : 0, [{ left: false, ink: { ...ink[0], done: .5 } }], [{ front, back, frontInk: ink[0], backInk: ink[1], t, forward: true }, ...flock.map((f, i) => ({ ...f, t: t * (1 - i * .1), forward: true }))]);
+    await frames(2);
+  }
+  if (!busy) curl.clear();
+  await frames(2);
+  book.classList.remove("warming");
 }
 const warmed = warmUp().catch(() => {});
 Promise.all([pause(1200), Promise.race([warmed, pause(5000)])]).then(() => { if (!started) turn(1); });

@@ -21,29 +21,48 @@ def save(name, rgb, alpha=None, quality=84):
     Image.fromarray(a.astype("uint8")).save(OUT + name, quality=quality)
 
 
-# smooth cartridge paper, and woven linen (all repeat without a seam)
-n = 512
-grain = 1 + 0.0045 * cloud(n, n, 0.6) + 0.0015 * cloud(n, n, 2.5)
-save("paper.webp", grain[..., None] * np.array([253, 250, 244]), quality=94)
+def relief(height, strength):
+    """Light from the upper left, falling across a slightly uneven surface."""
+    dy, dx = np.gradient(height)
+    return 1 + strength * (dx + dy) / (dx + dy).std()
 
-# endpaper: the lily, printed in a half-drop repeat
+
+# cartridge paper: a fine tooth, catching the light (repeats without a seam)
+n = 640
+tooth = cloud(n, n, 1.1) + .8 * cloud(n, n, 2.6) + .5 * cloud(n, n, 7)
+grain = relief(np.pad(tooth, 4, mode="wrap"), .0075)[4:-4, 4:-4] * (1 + .0016 * cloud(n, n, 14))
+save("paper.webp", grain[..., None] * np.array([253, 250, 244]), quality=90)
+
+# endpaper: the lily in a half-drop repeat, stamped in gold foil on dark teal paper
 lily = np.asarray(Image.open("moon-site/tools/lily.webp").convert("RGB"))[..., 0]
 labels, _ = ndimage.label(ndimage.binary_dilation(lily > 60, iterations=6))
 lily = np.where(labels == np.bincount(labels.ravel())[1:].argmax() + 1, lily, 0)
 ys, xs = np.nonzero(lily)
 lily = Image.fromarray(lily[ys.min():ys.max(), xs.min():xs.max()].astype("uint8"))
-W, H = 900, 1200
+K = 1.5
+W, H = int(900 * K), int(1200 * K)
 pattern = Image.new("L", (W, H))
 for col in range(-1, 6):
     for row in range(-1, 7):
-        turn = [18, -32, 148, -160][(col * 2 + row) % 4]
-        one = lily.resize((138, round(138 * lily.height / lily.width)), Image.LANCZOS).rotate(turn, expand=True, resample=Image.BICUBIC)
-        cx, cy = col * 225 + 112, row * 240 + 60 + (col % 2) * 120
+        turn = [18, -32, 148, -160][(col * 2 + row) % 4] + rng.uniform(-2, 2)  # stamped by hand
+        one = lily.resize((round(138 * K), round(138 * K * lily.height / lily.width)), Image.LANCZOS).rotate(turn, expand=True, resample=Image.BICUBIC)
+        cx, cy = (round(v * K + rng.uniform(-3, 3)) for v in (col * 225 + 112, row * 240 + 60 + (col % 2) * 120))
         for dx in (0,):
             pattern.paste(255, (cx - one.width // 2, cy - one.height // 2), one)
-p = np.asarray(pattern, float)[..., None] / 255
-ground = np.array([13, 62, 71]) * (1 + 0.02 * cloud(H, W, 1)[..., None])
-save("endpaper.webp", ground * (1 - p) + np.array([188, 152, 88]) * p)
+p = np.asarray(pattern, float) / 255
+Y, X = np.mgrid[:H, :W] / H
+tooth = cloud(H, W, 1.2) + .9 * cloud(H, W, 3) + .5 * cloud(H, W, 8)
+worn = np.clip((cloud(H, W, 1.3) + .8 * cloud(H, W, 22) + 2.75) / .8, .25, 1)  # foil misses the low spots
+p = np.clip((p - .18) / .5, 0, 1) * worn
+# foil is a mirror: it runs from bronze to almost white as it tilts to the window
+tilt = np.clip(.5 + .24 * np.sin(9 * X + 6 * Y + .9 * cloud(H, W, 90)) + .11 * cloud(H, W, 7) + .30 * (.45 - X * .5 - Y * .4), 0, 1)
+foil = np.stack([np.interp(tilt, [0, .35, .65, .88, 1], c) for c in ([104, 158, 205, 240, 253], [72, 117, 163, 210, 240], [30, 55, 92, 148, 205])], -1)
+light = (1.17 - .34 * (X * .55 + Y * .5))[..., None]  # from the upper left
+ground = np.array([14, 65, 74]) * (relief(tooth, .05) * (1 + .012 * cloud(H, W, 60)))[..., None] * light
+press = blur(p, 1.5)  # the stamp leaves a dent: a dark lip above, a lit one below
+dent = (np.roll(press, (-2, -2), (0, 1)) - np.roll(press, (2, 2), (0, 1)))[..., None]
+ground = ground * (1 - .55 * np.clip(dent, 0, 1)) + np.array([60, 110, 112]) * .35 * np.clip(-dent, 0, 1)
+save("endpaper.webp", ground * (1 - p[..., None]) + foil * relief(tooth, .03)[..., None] * p[..., None], quality=80)
 
 # the signature, lifted from the corner of one drawing. The line under it is kept apart so it can be drawn last.
 Z = 16

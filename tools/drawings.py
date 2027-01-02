@@ -26,6 +26,7 @@ PIECES = {
     "drawing-10": (WA.format("4.38.23"), 0, 0, 61, .82, [(185, 330), (475, 330), (475, 1065), (88, 1065), (88, 490), (98, 452), (122, 405)]),
     "drawing-11": (WA.format("4.38.00"), 0, 0, 61, .80, [(120, 385), (635, 385), (635, 1130), (120, 1130)]),
     "drawing-12": (WA.format("4.39.00"), 0, 0, 61, .88, [(130, 390), (670, 390), (670, 1115), (130, 1115)]),
+    "drawing-13": ("WhatsApp Image 2027-01-02 at 2.32.10 PM.jpeg", 0, 0, 241, .66, [(35, 295), (400, 295), (535, 510), (548, 740), (592, 850), (580, 950), (470, 1052), (30, 1052)]),
 }
 # The panel was photographed at an angle. Its frame's corners: top left, bottom left, bottom right, top right.
 # The photo just misses two of them, so those short ends of the straight frame line are ruled in.
