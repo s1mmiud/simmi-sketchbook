@@ -1,6 +1,6 @@
 """Lays each drawing on its page, and works out the order a pen would draw it in. Needs Pillow, numpy and scipy, and the ink from drawings.py.
 
-Writes moon-site/art/drawing-N.webp (the ink), small-N.webp (for the fanned book) and order-0.webp (the order in which the note is written).
+Writes moon-site/art/drawing-N.webp (the ink) and order-0.webp (the order in which the note is written).
 Run from the "resume projects" folder: python moon-site/tools/pages.py [0 1 2 ...]   (0 is the first page, with the note)
 """
 import sys
@@ -203,8 +203,6 @@ for n in [int(v) for v in sys.argv[1:]] or range(14):
     out[..., :3] = (24, 22, 26)
     out[..., 3] = (np.maximum(ink, sign) * 255).clip(0, 255)
     Image.fromarray(out).save(f"moon-site/art/drawing-{n}.webp", quality=80, alpha_quality=70, method=6)
-    if n:
-        Image.fromarray(out).resize((450, 600), Image.LANCZOS).save(f"moon-site/art/small-{n}.webp", quality=80, alpha_quality=60, method=6)  # for the fanned book
-    else:  # only the note on the first page writes itself
+    if not n:  # only the note on the first page writes itself
         Image.fromarray((when * 255).clip(0, 255).astype("uint8")).convert("RGB").save(f"moon-site/art/order-{n}.webp", quality=88, method=5, lossless=True)
     print(n)
