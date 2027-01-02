@@ -34,7 +34,7 @@ PANEL = [(144, 397), (-11, 721), (617, 958), (757, 581)]
 ENDS = [[(716, 568.7), (757, 581), (719, 683)], [(1, 699), (-11, 721), (1, 725.5)]]
 # Shadows in the photo that would pass for shading: left, top, right, bottom. Only dark marks count in there.
 SHADOWS = {"drawing-7": (360, 582, 625, 645), "drawing-10": (80, 335, 150, 515)}
-# Drawn in fine pen or pencil: these keep their greys. The rest are solid black, and get clean edges.
+# Drawn in fine pen or pencil: these keep their greys. The rest are solid black, with the texture of the pen.
 FINE = {"drawing-7", "drawing-8", "drawing-10", "drawing-12"}
 
 
@@ -79,6 +79,14 @@ for name, (file, turns, angle, thick, pale, outline) in PIECES.items():
     keep = (ndimage.maximum(ink, spots, ids) > .22) & (np.bincount(spots.ravel(), minlength=n + 1) > 14)
     keep[0] = False
     ink = Image.fromarray((ink * keep[spots] * 255).astype("uint8"))
+    # The black is not one flat black: where the pen went over it, or missed a little, it is lighter. Kept next to the ink, as how dark each bit is.
+    shade, solid = flat / lit, np.asarray(ink, float) / 255 > .6
+    grain = shade - ndimage.median_filter(shade, 3)  # single bright dots are the camera's, not the pen's
+    shade = ndimage.gaussian_filter(np.where(np.abs(grain) > .03, shade - grain, shade), .6)
+    solid = ndimage.binary_erosion(solid, iterations=2)  # the blur of the photo makes every edge look pale
+    near = ndimage.gaussian_filter(shade * solid, 14) / np.maximum(ndimage.gaussian_filter(solid.astype(float), 14), .02)
+    tone = np.where(solid, .955 - (shade - near) * 3.4, .955).clip(.55, 1)
+    tone = Image.fromarray((tone * 255).astype("uint8"))
     if name == "drawing-9":
         m, k = 60, 4
         wide = Image.new("L", (ink.width + m * 2, ink.height))
@@ -90,27 +98,29 @@ for name, (file, turns, angle, thick, pale, outline) in PIECES.items():
         mx, my = np.mean(PANEL, 0)
         quad = [v for x, y in PANEL for v in (mx + (x - mx) * 1.012 + m, my + (y - my) * 1.016)]
         ink = wide.transform((1310, 760), Image.QUAD, quad, resample=Image.BICUBIC)
+        both = Image.new("L", (tone.width + m * 2, tone.height), 244)
+        both.paste(tone, (m, 0))
+        tone = both.transform((1310, 760), Image.QUAD, quad, resample=Image.BICUBIC, fillcolor=244)
         box = (0, 0, *ink.size)
     elif name == "drawing-7":
         box = (0, 285, 720, 1245)  # fills its page to the edges
     else:
         ink = ink.rotate(angle, expand=True, resample=Image.BICUBIC)
+        tone = tone.rotate(angle, expand=True, resample=Image.BICUBIC, fillcolor=244)
         box = Image.fromarray((np.asarray(ink) > 60).astype("uint8") * 255).getbbox()
-    ink = ink.crop(box)
+    ink, tone = ink.crop(box), tone.crop(box)
     w, h = ink.size
     k = 1.67 if name == "drawing-7" else min(930 / (w * h) ** .5, 960 / w, 1270 / h)
     ink = ink.resize((round(w * k), round(h * k)), Image.BICUBIC)
+    tone = np.asarray(tone.resize(ink.size, Image.BICUBIC), float) / 255
     a = np.asarray(ink, float) / 255
     if name in FINE:
         a = ndimage.gaussian_filter(a, .3 * k)
         a = np.clip(a * 1.12 - .02, 0, 1)
     else:
-        a = ndimage.gaussian_filter(a, .75 * k)
-        a = np.clip((a - .30) / .36, 0, 1)
-        a = a * a * (3 - 2 * a)
-        gaps, n = ndimage.label(a < .5)  # pinholes in the black
-        tiny = (np.bincount(gaps.ravel(), minlength=n + 1) < 26 * k * k)[gaps] & (a < .5)
-        a = np.maximum(a, ndimage.binary_dilation(tiny, iterations=4))
+        a = ndimage.gaussian_filter(a, .5 * k)  # only the squares of the photo are smoothed, the wobble of the hand stays
+        a = np.clip((a - .2) / .5, 0, 1)
+        a = a * a * (3 - 2 * a) * tone
     ys, xs = np.nonzero(a > .2)
     a = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
     OUT.mkdir(exist_ok=True)

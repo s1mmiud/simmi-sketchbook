@@ -115,3 +115,26 @@ nav button:disabled { opacity: 0; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- the book held up with its pages fanned open, see fan.js ---------- */
+#fan { --pw: min(44vw, 40svh, 30rem); --ph: calc(var(--pw) * 4 / 3); --board: 6px; position: absolute; inset: 0; perspective: calc(var(--pw) * 4.6); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; transition: opacity .3s; }
+#fan:active { cursor: grabbing; }
+#fan.gone { opacity: 0; pointer-events: none; }
+#fan .body { position: absolute; left: 50%; top: calc(50% - 2.2rem); width: 0; height: 0; transform-style: preserve-3d; will-change: transform; }
+#fan .sheet { position: absolute; left: 0; top: calc(var(--ph) / -2); width: var(--pw); height: var(--ph); transform-origin: 0 50%; transform-style: preserve-3d; }
+#fan .face { overflow: visible; cursor: pointer; }
+#fan .board::before { content: ""; position: absolute; inset: calc(var(--board) * -1) calc(var(--board) * -1) calc(var(--board) * -1) 0; background: var(--teal); border-radius: 2px 7px 7px 2px; }
+#fan .board.back::before { inset: calc(var(--board) * -1) 0 calc(var(--board) * -1) calc(var(--board) * -1); border-radius: 7px 2px 2px 7px; }
+#fan .art { will-change: auto; }
+#fan .page { pointer-events: none; }
+#look svg { stroke-width: 1.4; }
+.closed + nav #look, .last + nav #look { display: none; }
+.fanned #book { visibility: hidden; }
+.fanned nav { z-index: 3; }
+.fanned nav > :not(#look) { visibility: hidden; }
+.fanned #look { background: var(--ink); color: #fff; }
+@media (max-aspect-ratio: 1/1) { .progress { width: 28vw; } }
+/* light falls into the fan from the open side, so each page darkens towards the fold */
+#fan .drawn::after, #fan .doodle::after { background: linear-gradient(90deg, rgb(70 48 40 / .62), rgb(70 48 40 / .34) 14%, rgb(70 48 40 / .15) 40%, rgb(70 48 40 / .04) 75%, transparent); box-shadow: inset 0 0 0 1px rgb(96 74 60 / .2); }
+#fan .drawn.l::after, #fan .doodle.l::after { background: linear-gradient(-90deg, rgb(70 48 40 / .62), rgb(70 48 40 / .34) 14%, rgb(70 48 40 / .15) 40%, rgb(70 48 40 / .04) 75%, transparent); }
+#fan .floor { position: absolute; left: calc(var(--pw) * -1.35); top: calc(var(--ph) / 2 - var(--pw) * 1.35 + 8px); width: calc(var(--pw) * 2.7); height: calc(var(--pw) * 2.7); transform: rotateX(90deg); background: radial-gradient(closest-side, rgb(84 50 50 / .42), rgb(84 50 50 / .2) 45%, transparent); pointer-events: none; }

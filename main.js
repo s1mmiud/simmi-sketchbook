@@ -71,7 +71,7 @@ let at = -1, side = 1, busy = false, queued = 0; // at: which pair is open, -1 i
 function ready(k) { // fetch this pair, and the next, before they are needed
   for (const p of pages.slice(Math.max(0, k * 2), k * 2 + 4)) {
     const img = p.querySelector("[data-src]");
-    if (img) { img.src = img.dataset.src; img.removeAttribute("data-src"); }
+    if (img) { img.src = img.dataset.src; img.removeAttribute("data-src"); img.decode().catch(() => {}); } // unpacked before its page turns
   }
 }
 const look = () => {
@@ -178,12 +178,13 @@ async function fetchInk(p, src, width, had) {
 async function picture(p) {
   const { W, H } = size(), k = Math.min(2, devicePixelRatio || 1), key = [W, H, k, p === doodle ? strokes.length + "." + (strokes.at(-1)?.length ?? 0) : ""].join();
   const had = pictures.get(p), plate = p.querySelector(".art");
-  if (phone.matches) { // only the ink is needed: the page that turns is the real one
-    if (plate) await inkFile(p, plate.dataset.src ?? plate.getAttribute("src"), Math.min(1200, Math.round(W * k)));
+  const note = p === pages[1]; // the only one that is written while you watch
+  if (phone.matches) { // the page that turns is the real one
+    if (note) await inkFile(p, plate.dataset.src ?? plate.getAttribute("src"), Math.min(1200, Math.round(W * k)));
     return null;
   }
   if (had?.key === key) return had.canvas;
-  if (plate) { // the sheet carries blank paper, and the ink is drawn onto it
+  if (note) { // the sheet carries blank paper, and the ink is drawn onto it
     await inkFile(p, plate.dataset.src ?? plate.getAttribute("src"), Math.min(1200, Math.round(W * k)));
     return picture(blanks[p.classList.contains("l") ? 0 : 1]);
   }
@@ -204,6 +205,10 @@ async function picture(p) {
     const w = Math.min(W, H) * .13, h = w * 874 / 1492, l = W * (isLeft ? .11 : .89) - w / 2, t = H * .94 - h / 2;
     x.globalAlpha = .85; x.drawImage(line, l, t, w, h); x.drawImage(sign, l, t, w, h); x.globalAlpha = 1;
   }
+  if (plate) {
+    const art = await shrink(plate.dataset.src ?? plate.getAttribute("src"), Math.min(1200, Math.round(W * k)));
+    if (art) { x.drawImage(art, 0, H - W * 4 / 3, W, W * 4 / 3); art.close?.(); }
+  }
   const g = x.createLinearGradient(isLeft ? W : 0, 0, isLeft ? 0 : W, 0);
   for (const [s, a] of lining ? LINED : FOLD) g.addColorStop(s, typeof a === "string" ? a : `rgb(96 74 60 / ${a})`);
   x.fillStyle = g; x.fillRect(0, 0, W, H);
@@ -211,13 +216,11 @@ async function picture(p) {
   pictures.set(p, { key, canvas: c });
   return c;
 }
-/* ---------- each drawing is sketched as its page arrives ---------- */
-const SKETCH = 2400, sketching = new Map(); // page -> { done: 0 to 1, on: whether the pen has started }
+/* ---------- the note on the first page is written as it arrives. The drawings are simply there ---------- */
+const sketching = new Map(); // page -> { done: 0 to 1, on: whether the pen has started }
 let sheet = null, painting = false, painted = 0;
-// The pen moves like a hand: it sets off quickly, slows over the details, lifts, then signs with a flick. The signature is the last .18 of the order.
-const NOTE = 6500; // the first page is written, not drawn: it takes longer, at an even pace
-const rhythm = (t) => t < .84 ? .82 * (1 - (1 - t / .84) ** 1.7) : .82 + .18 * ((t - .84) / .16) ** 1.8;
-const inkFor = (p) => inkOf.has(p) ? { ...inkOf.get(p), soft: p === pages[1] ? .012 : .04, done: (p === pages[1] ? (t) => t : rhythm)(sketching.get(p)?.done ?? 1) } : null;
+const NOTE = 6500;
+const inkFor = (p) => inkOf.has(p) ? { ...inkOf.get(p), soft: .012, done: sketching.get(p)?.done ?? 1 } : null;
 function blank(p) { if (inkOf.has(p)) { sketching.set(p, { done: 0, on: false }); p.classList.add("blank"); } }
 function finish(p) { sketching.delete(p); p.classList.remove("blank"); }
 function sketch(p) { const s = sketching.get(p); if (s && !s.on) { s.on = true; wake(); } }
@@ -234,7 +237,7 @@ function wake() {
   painting = true; painted = 0;
   const tick = (now) => {
     const gone = painted ? Math.min(80, now - painted) : 0; painted = now;
-    for (const [p, s] of sketching) if (s.on && (s.done = Math.min(1, s.done + gone / (p === pages[1] ? NOTE : SKETCH) * (queued ? 2 : 1))) === 1) finish(p);
+    for (const [p, s] of sketching) if (s.on && (s.done = Math.min(1, s.done + gone / NOTE * (queued ? 2 : 1))) === 1) finish(p);
     paint();
     painting = !!sheet || [...sketching.values()].some((s) => s.on);
     if (painting) requestAnimationFrame(tick);
@@ -573,7 +576,7 @@ async function warmUp() {
   if (close) return;
   // a rehearsal nobody sees: the first time the graphics card draws something it can take most of a second
   book.classList.add("warming");
-  const ink = [inkFor(pages[1]), inkFor(pages[2])], [front, back] = [pictures.get(blanks[1])?.canvas, pictures.get(blanks[0])?.canvas];
+  const ink = [inkFor(pages[1]), inkFor(pages[2])], [front, back] = [pictures.get(blanks[1])?.canvas, pictures.get(pages[2])?.canvas];
   for (const t of [.2, .5, .8]) {
     if (busy) break;
     curl.draw([{ left: false, ink: { ...ink[0], done: .5 } }], !front ? [] : [{ front, back, frontInk: ink[0], backInk: ink[1], t, forward: true }]);
