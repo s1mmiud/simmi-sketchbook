@@ -37,12 +37,20 @@ main { position: relative; z-index: 1; height: 100vh; height: 100svh; display: f
 #leaf.up { visibility: visible; }
 .face { backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; }
 .back { transform: rotateY(180deg); }
+.face:not(.cloth) > i { background: linear-gradient(90deg, rgb(70 48 40), rgb(70 48 40 / .35) 45%, rgb(70 48 40 / .7)); } /* a sheet is never quite flat, so the light is not even */
 .face.cloth { overflow: visible; }
 .cloth.back::before { content: ""; position: absolute; inset: calc(var(--board) * -1); background: var(--teal); border-radius: 7px; }
 .face > i { position: absolute; inset: 0; background: #33261d; opacity: 0; }
 .curl { position: absolute; z-index: 4; pointer-events: none; }
 .covering .curl { z-index: 2; }
 .warming .curl { opacity: .004; }
+/* phones: the pages that ripple past as the cover opens. They wait under the closed cover */
+.flock { position: absolute; z-index: 0; top: 0; left: 50%; width: 50%; height: 100%; transform-style: preserve-3d; visibility: hidden; pointer-events: none; }
+.shut .flock { visibility: visible; } .rippling .flock { z-index: 2; }
+.sheet { position: absolute; inset: 0; transform-origin: 0 50%; transform-style: preserve-3d; }
+.sheet > * { position: absolute; inset: 0; width: 100%; height: 100%; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.sheet > i { background: rgb(70 48 40 / .4); opacity: 0; transform: translateZ(.1px); }
+.sheet > canvas + i + canvas { transform: rotateY(180deg); }
 /* the shadow a turning page throws on the ones beneath */
 .cast { position: absolute; inset: 0; z-index: 2; opacity: 0; pointer-events: none; will-change: opacity; background: linear-gradient(90deg, rgb(84 58 50 / .42), rgb(84 58 50 / .13) 45%, transparent 85%); }
 .left .cast { background: linear-gradient(-90deg, rgb(84 58 50 / .42), rgb(84 58 50 / .13) 45%, transparent 85%); }
@@ -68,6 +76,7 @@ main { position: relative; z-index: 1; height: 100vh; height: 100svh; display: f
 /* her drawings, each page laid out by tools/pages.py */
 .art { position: absolute; left: 0; bottom: 0; display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; }
 .art { will-change: opacity; } /* kept ready on the graphics card, so that it can appear in an instant */
+#leaf .art { will-change: auto; }
 .blank .art { opacity: 0; } /* while it is being sketched */
 .doodle { cursor: default; touch-action: none; }
 .doodle canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M2 30l3-9L23 3a2.8 2.8 0 0 1 4 0l2 2a2.8 2.8 0 0 1 0 4L11 27z' fill='%2317171c' stroke='%23fdfaf4' stroke-width='1.2'/%3E%3Cpath d='M19 7l6 6' stroke='%230f4650' stroke-width='2'/%3E%3C/svg%3E") 2 30, crosshair; }
@@ -100,6 +109,10 @@ nav button:disabled { opacity: 0; cursor: default; }
   :root { --ph: min(100vh - 6.5rem, (100vw - 1.75rem) / .66); --ph: min(100svh - 6.5rem, (100vw - 1.75rem) / .66); --pw: min(100vw - 1.75rem, var(--ph) * .75); }
   main { gap: 1.1rem; overflow: hidden; }
   #book, #book.closed { flex: none; translate: none; transform: translate3d(-19%, 0, 0) scale(.76); transition: none; will-change: transform; } /* main.js slides it */
+  :root { --through: .5; }
+  #book { perspective: 1700px; }
+  /* fewer layers of cloth and shadow to repaint when a page is swapped */
+  .half::before { background: var(--teal); box-shadow: inset 0 1px 1px rgb(255 255 255 / .3), inset 0 -2px 2px rgb(0 16 20 / .5), 2px 4px 7px rgb(74 44 44 / .3), 10px 22px 34px -6px rgb(74 44 44 / .36); }
   .half::after { transition: none; } /* redrawing the paper edges in every frame is too much for a phone */
   .progress { width: 38vw; }
   .last + nav { gap: .2rem; } .last + nav button:not(.round) { padding: 0 .8rem; font-size: min(1.15rem, 4.6vw); }

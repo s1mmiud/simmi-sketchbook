@@ -79,7 +79,10 @@ const look = () => {
   $("#next").hidden = end; book.classList.toggle("last", end);
   document.querySelectorAll("[data-to]").forEach((b) => { b.hidden = !end; });
   const through = at < 0 ? 0 : phone.matches ? (at * 2 + side - 1) / (LAST * 2) : at / LAST;
-  document.documentElement.style.setProperty("--through", through.toFixed(3)); // the line between the arrows, and how thick the pages lie on each side
+  const root = document.documentElement, line = $(".progress");
+  if (phone.matches) root.style.removeProperty("--through"); // set on the root, it makes a phone restyle every page
+  (phone.matches ? line : root).style.setProperty("--through", through.toFixed(3));
+  if (!phone.matches) line.style.removeProperty("--through"); // the line between the arrows, and how thick the pages lie on each side
 };
 function settle() {
   book.classList.toggle("shut", at < 0);
@@ -138,9 +141,12 @@ async function fetchInk(p, src, width, had) {
 }
 async function picture(p) {
   const { W, H } = size(), k = Math.min(2, devicePixelRatio || 1), key = [W, H, k, p === doodle ? strokes.length + "." + (strokes.at(-1)?.length ?? 0) : ""].join();
-  const had = pictures.get(p);
+  const had = pictures.get(p), plate = p.querySelector(".art");
+  if (phone.matches) { // only the ink is needed: the page that turns is the real one
+    if (plate) await inkFile(p, plate.dataset.src ?? plate.getAttribute("src"), Math.min(1200, Math.round(W * k)));
+    return null;
+  }
   if (had?.key === key) return had.canvas;
-  const plate = p.querySelector(".art");
   if (plate) { // the sheet carries blank paper, and the ink is drawn onto it
     await inkFile(p, plate.dataset.src ?? plate.getAttribute("src"), Math.min(1200, Math.round(W * k)));
     return picture(blanks[p.classList.contains("l") ? 0 : 1]);
@@ -181,10 +187,11 @@ function finish(p) { sketching.delete(p); p.classList.remove("blank"); }
 function sketch(p) { const s = sketching.get(p); if (s && !s.on) { s.on = true; wake(); } }
 function paint() {
   if (!curl?.ok) { [...sketching.keys()].forEach(finish); return; }
+  if (phone.matches) for (const [p, s] of sketching) if (s.on && p !== pages[at * 2 + side]) finish(p); // one page at a time
   const flat = [left, right].map((half) => half.firstElementChild).filter((p) => sketching.get(p)?.on).map((p) => ({ left: p.classList.contains("l"), ink: inkFor(p) }));
   const { W, H } = size();
-  curl.fit(W, H, phone.matches ? innerWidth : 0);
-  curl.draw(phone.matches ? place.x / 50 * W : 0, flat, sheet ? [{ ...sheet, frontInk: inkFor(sheet.pages[0]), backInk: inkFor(sheet.pages[1]) }] : loose);
+  curl.fit(W, H, phone.matches ? (side ? "right" : "left") : "");
+  curl.draw(flat, sheet ? [{ ...sheet, frontInk: inkFor(sheet.pages[0]), backInk: inkFor(sheet.pages[1]) }] : loose);
 }
 function wake() {
   if (painting) return;
@@ -257,22 +264,16 @@ function play(duration, frame) {
 const SMALL = .76; // the closed sketchbook lies on the table as a smaller thing, and grows to fill the screen as it opens
 const spot = (shut, s) => shut ? -25 * SMALL : s ? -25 : 25; // how far the book is moved, in % of its width
 const sized = (x, s) => `translate3d(${x}%, 0, 0) scale(${s})`;
-function place(x, s = 1) { place.x = x; place.s = s; book.style.transform = sized(x, s); }
+function place(x, s = 1) { place.x = x; place.s = s; book.style.transform = phone.matches ? sized(x, s) : ""; }
 place.x = -25; place.s = 1;
-let gliding = 0;
-function glide(to, duration) {
-  const mine = ++gliding, from = place.x;
-  if (still.matches) { place(to); return Promise.resolve(); }
-  return new Promise((done) => {
-    let t = 0, last = 0;
-    const tick = (now) => {
-      if (mine !== gliding) return done();
-      t = Math.min(1, t + (last ? Math.min(50, now - last) : 8) * (queued ? 2.2 : 1) / duration); last = now; // hurries if the next page is already wanted
-      place(from + (to - from) * (1 - (1 - t) ** 4 * (1 + 4 * t * .55))); // sets off at once, lands softly
-      if (t < 1) requestAnimationFrame(tick); else { place(to); done(); }
-    };
-    requestAnimationFrame(tick);
-  });
+// The graphics card runs this by itself, so nothing the page is busy with can make it stutter. The same goes for swing() and ripple().
+async function glide(to, duration) {
+  if (!still.matches) {
+    flights = [book.animate([{ transform: sized(place.x, 1) }, { transform: sized(to, 1) }], { duration, easing: "cubic-bezier(.3, .1, .1, 1)", fill: "both" })];
+    await flights[0].finished;
+  }
+  place(to);
+  flights.forEach((f) => f.cancel()); flights = [];
 }
 let touring = 0;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -287,7 +288,7 @@ async function tour() { // once the left page is drawn, go on to the right one, 
 }
 function reframe() {
   if (busy) return;
-  gliding++; touring++;
+  touring++;
   if (phone.matches) { place(spot(at < 0, side), at < 0 ? SMALL : 1); [...sketching.keys()].forEach(sketch); } else book.style.transform = "";
   look();
 }
@@ -297,7 +298,7 @@ addEventListener("resize", reframe); phone.addEventListener("change", reframe);
 // hand: { by, x, from, speed, up }. The free edge of the page stays under the finger. Let go, and it springs over or falls back.
 function hold(hand, target, frame, loose) { // resolves to whether the page went over
   const W = right.offsetWidth, close = phone.matches, from = place.x, big = place.s, grown = target.shut ? SMALL : 1, start = parseFloat(getComputedStyle(book).translate) || 0, to = target.shut ? -25 : 0, across = Math.abs(to - start) / 50 * W;
-  const then = spot(target.shut, target.side); gliding++;
+  const then = spot(target.shut, target.side);
   const reach = close ? W : 2 * W - across;
   if (!close) book.style.transition = "none";
   return new Promise((done) => {
@@ -333,9 +334,9 @@ function when(edge, e) { // the moment at which the free edge has come e of the 
   for (let i = 0; i < 14; i++) { const m = (a + b) / 2; if (edge(m) < e) a = m; else b = m; }
   return (a + b) / 2;
 }
-// The cover opens in one movement, which the graphics card runs by itself: the board swings over while the book grows.
+// The cover opens in one movement: the board swings over while the book grows. On phones the pages turn this way too, and the book slides along.
 let flights = [];
-async function swing(forward, duration, lit, dim, lively) {
+async function swing(forward, duration, lit, dim, lively, x, s) {
   const steps = Array.from({ length: 17 }, (_, i) => i / 16), way = (list) => forward ? list : list.reverse();
   const how = { duration, easing: "cubic-bezier(.5, .04, .16, 1)", fill: "both" };
   const fall = (peak) => steps.map((t) => ({ opacity: Math.sin(Math.PI * clamp(t - peak + .5)) ** 1.6 * .8 * soft(t * 5) * soft((1 - t) * 5) }));
@@ -345,11 +346,24 @@ async function swing(forward, duration, lit, dim, lively) {
     lit.animate(dimming, how), dim.animate(dimming, how),
     casts[0].animate(way(fall(.64)), how), ...(lively ? [] : [casts[1].animate(way(fall(.36)), how)]),
   ];
-  if (phone.matches) flights.push(book.animate(way([{ transform: sized(spot(true), SMALL) }, { transform: sized(spot(false, 1), 1) }]), how));
+  if (phone.matches) flights.push(book.animate([{ transform: sized(place.x, place.s) }, { transform: sized(x, s) }], how));
+  if (lively && stack && phone.matches) ripple();
   await Promise.all(flights.map((f) => f.finished));
 }
 // As the cover opens, the pages lift with it and ripple back down, the last of them settling just before the note is written.
 const flock = []; // { front, back }, small pictures of the pages, the top one first
+let stack = null; // on phones: the same sheets as elements, lying ready under the cover
+const lifted = (ms, i) => soft((ms - 230 - i * 45) / 620) * (.80 - i * .055) * (1 - soft((ms - 1330 + i * 125) / 640)); // how far sheet i has turned
+function ripple() {
+  const LONG = 1970, steps = Array.from({ length: 41 }, (_, k) => k / 40 * LONG);
+  book.classList.add("rippling");
+  [...stack.children].reverse().forEach((el, i) => {
+    const turned = steps.map((ms) => soft(lifted(ms, i)));
+    flights.push(
+      el.animate(turned.map((a) => ({ transform: `translateZ(${(stack.children.length - i) * .4}px) rotateY(${-180 * a}deg)` })), { duration: LONG, fill: "both" }),
+      el.querySelector("i").animate(turned.map((a) => ({ opacity: Math.sin(Math.PI * a) * .7 })), { duration: LONG, fill: "both" }));
+  });
+}
 async function gather() {
   const all = await file("art/small.webp"), paper = await file("art/paper.webp"), { W, H } = size();
   if (!all || !paper) return;
@@ -365,11 +379,15 @@ async function gather() {
     return c;
   };
   const number = (i) => ART[i] ? +ART[i].id.split("-")[1] : 0;
-  for (let i = 0; i < 6; i++) {
+  const close = phone.matches, sheets = document.createElement("div"); sheets.className = "flock";
+  for (let i = 0; i < (close ? 4 : 6); i++) {
     const pair = { front: sheetOf(i ? number(i * 2 - 1) : 0, false), back: sheetOf(number(i * 2), true) };
-    for (const pic of [pair.front, pair.back]) { await frames(1); curl.warm(pic); }
-    flock.push(pair);
+    for (const pic of [pair.front, pair.back]) { await frames(1); if (!close) curl.warm(pic); }
+    if (!close) { flock.push(pair); continue; }
+    const el = document.createElement("div"); el.className = "sheet";
+    el.append(pair.front, document.createElement("i"), pair.back); sheets.prepend(el);
   }
+  if (close) { book.append(sheets); stack = sheets; }
 }
 function flutter() {
   const n = flock.length;
@@ -381,7 +399,7 @@ function flutter() {
       if (flights[0]?.effect.getComputedTiming().progress > .5) book.classList.remove("covering");
       let busiest = 0;
       loose = flock.map((pics, i) => {
-        const up = soft((ms - 230 - i * 45) / 620), down = soft((ms - 1330 + i * 125) / 640), t = up * (.80 - i * .055) * (1 - down);
+        const t = lifted(ms, i);
         busiest = Math.max(busiest, t);
         return { ...pics, t, forward: true };
       }); // those that have landed stay, until the last one covers them
@@ -400,11 +418,13 @@ async function turn(by, hand) {
   if (phone.matches && Math.abs(by) === 1 && at > 0 && side === (by > 0 ? 0 : 1)) { // the other page of this pair
     busy = true;
     const next = pages[at * 2 + 1 - side];
+    finish(pages[at * 2 + side]);
     if (hand) {
-      if (await hold(hand, { side: 1 - side }, (e) => { if (e > .3) sketch(next); }, true)) { side = 1 - side; look(); say(); }
+      if (await hold(hand, { side: 1 - side }, () => {}, true)) { side = 1 - side; look(); say(); sketch(next); }
     } else {
-      side = 1 - side; look(); say(); sketch(next);
-      await glide(spot(false, side), 620);
+      side = 1 - side; look(); say();
+      await glide(spot(false, side), 560);
+      sketch(next);
     }
     busy = false; const q = queued; queued = 0;
     if (q) turn(q);
@@ -413,7 +433,7 @@ async function turn(by, hand) {
   if (to < -1 || to > LAST) return;
   busy = started = true; ready(Math.max(0, to));
   const low = Math.min(at, to), cloth = low < 0; // the leaf being turned has pair "low" on its front and the later pair on its back
-  const forward = by > 0, turning = [cloth ? cover : pages[low * 2 + 1], pages[Math.max(at, to) * 2]], curved = !cloth && !still.matches && curl?.ok;
+  const forward = by > 0, turning = [cloth ? cover : pages[low * 2 + 1], pages[Math.max(at, to) * 2]], close = phone.matches, curved = !cloth && !close && !still.matches && curl?.ok;
   const under = pages[forward ? to * 2 + 1 : to * 2], arriving = turning[forward ? 1 : 0]; // the two pages coming into view
   if (curved) {
     const [front, back] = [await picture(turning[0]), await picture(turning[1])];
@@ -421,52 +441,53 @@ async function turn(by, hand) {
     blank(under); blank(arriving);
     sheet = { front, back, pages: turning, t: 0, forward }; paint(); wake();
   } else if (!still.matches) {
+    if (close) { [...sketching.keys()].forEach(finish); paint(); }
+    if (curl?.ok) for (const p of !cloth ? [under, arriving] : forward ? [under] : []) {
+      await Promise.race([picture(p), pause(close ? 60 : 4000)]); // a drawing that is not here yet is simply shown once it comes
+      blank(p);
+    }
     board(...turning, cloth);
-    if (forward && curl?.ok) { await picture(under); blank(under); }
   }
   if (by > 0) right.replaceChildren(pages[to * 2 + 1]);
   else left.replaceChildren(...(cloth ? [] : [pages[to * 2]]));
-  const before = side, slide = place.x;
+  const before = side;
   side = to <= 0 ? 1 : by > 0 ? 0 : 1;
   if (!hand) {
     look(); book.classList.toggle("closed", to < 0);
-    if (phone.matches && !curved && !cloth) glide(spot(false, side), 800);
   }
   if (cloth) book.classList.add("shut"); // the left side of the book only exists once the cover has landed
   book.classList.toggle("covering", cloth); // the cover passes over ink that is still being written
   let over = true;
   const frame = curved ? (t) => {
     sheet.t = t; shadows(t, forward);
-    if (t > .22 && (!phone.matches || under === pages[to * 2 + side])) sketch(under);
-    if (t > .42 && (!phone.matches || arriving === pages[to * 2 + side])) sketch(arriving);
+    if (t > .22) sketch(under);
+    if (t > .42) sketch(arriving);
   } : null;
   if (curved) {
     if (hand) over = await hold(hand, { shut: to < 0, side }, (e) => frame(when((t) => forward ? curl.edge(t, true) : 1 - curl.edge(t, false), e)));
-    else await play(phone.matches ? 680 : 760, (t) => { // on phones the book slides along with the edge of the page
-      if (phone.matches) place(slide + (spot(false, side) - slide) * (forward ? curl.edge(t, true) : 1 - curl.edge(t, false)));
-      frame(t);
-    });
+    else await play(760, frame);
   }
   else if (!still.matches) {
     const [lit, dim] = leaf.querySelectorAll(".face > i");
-    const pose = (t) => { const a = soft(forward ? t : 1 - t), s = Math.sin(Math.PI * a); leaf.style.transform = `rotateY(${-180 * a}deg)`; lit.style.opacity = s * .3; dim.style.opacity = s * .3; shadows(t, forward); if (forward && t > .55) sketch(under); };
+    const pose = (t) => { const a = soft(forward ? t : 1 - t), s = Math.sin(Math.PI * a); leaf.style.transform = `rotateY(${-180 * a}deg)`; lit.style.opacity = s * .3; dim.style.opacity = s * .3; shadows(t, forward); if (!close && forward && t > .55) sketch(under); };
     if (hand) pose(0);
     leaf.classList.add("up");
     if (hand) over = await hold(hand, { shut: to < 0, side }, (e) => pose(when((t) => (1 - Math.cos(Math.PI * soft(t))) / 2, e)));
-    else if (cloth) {
-      const lively = forward && flock.length && curl?.ok;
-      if (forward) setTimeout(() => sketch(under), lively ? 1800 : 620);
-      await Promise.all([swing(forward, 1150, lit, dim, lively), lively && flutter()]);
-      if (phone.matches) place(spot(to < 0, 1), to < 0 ? SMALL : 1);
+    else if (cloth || close) {
+      const lively = cloth && forward && (close ? stack : flock.length && curl?.ok);
+      if (forward && !close) setTimeout(() => sketch(under), lively ? 1800 : 620);
+      await Promise.all([swing(forward, cloth ? 1150 : 720, lit, dim, lively, spot(to < 0, side), to < 0 ? SMALL : 1), lively && !close && flutter()]);
     } else await play(800, pose);
   }
   if (over) at = to; else side = before;
   book.classList.toggle("closed", at < 0);
   sheet = null; settle();
+  if (phone.matches) place(spot(at < 0, side), at < 0 ? SMALL : 1);
   flights.forEach((f) => f.cancel()); flights = [];
   for (const p of [...sketching.keys()]) if (!p.isConnected) finish(p);
   if (curl?.ok) paint();
-  book.classList.remove("covering");
+  book.classList.remove("covering", "rippling");
+  if (close && over && at >= 0) sketch(pages[at * 2 + side]); // the pen starts once the page has landed
   casts.forEach((c) => { c.style.opacity = 0; });
   if (over) say();
   if (at === 0) setTimeout(nudge, 8500);
@@ -558,7 +579,7 @@ let started = false;
 const frames = (n) => new Promise((r) => { const f = () => n-- ? requestAnimationFrame(f) : r(); f(); });
 async function warmUp() {
   await frames(2);
-  curl = Curl.make(book);
+  curl = Curl.make(book, phone.matches);
   if (!curl || still.matches) return;
   for (const p of [pages[1], pages[2], pages[3]]) {
     const c = await picture(p), ink = inkOf.get(p);
@@ -566,13 +587,13 @@ async function warmUp() {
   }
   await gather();
   const { W, H } = size();
-  curl.fit(W, H, phone.matches ? innerWidth : 0);
+  curl.fit(W, H, phone.matches ? "right" : "");
   // a rehearsal nobody sees: the first time the graphics card draws something it can take most of a second
   book.classList.add("warming");
   const ink = [inkFor(pages[1]), inkFor(pages[2])], [front, back] = [pictures.get(blanks[1])?.canvas, pictures.get(blanks[0])?.canvas];
   for (const t of [.2, .5, .8]) {
     if (busy) break;
-    curl.draw(phone.matches ? place.x / 50 * W : 0, [{ left: false, ink: { ...ink[0], done: .5 } }], [{ front, back, frontInk: ink[0], backInk: ink[1], t, forward: true }, ...flock.map((f, i) => ({ ...f, t: t * (1 - i * .1), forward: true }))]);
+    curl.draw([{ left: false, ink: { ...ink[0], done: .5 } }], !front ? [] : [{ front, back, frontInk: ink[0], backInk: ink[1], t, forward: true }, ...flock.map((f, i) => ({ ...f, t: t * (1 - i * .1), forward: true }))]);
     await frames(2);
   }
   if (!busy) curl.clear();

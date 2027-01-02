@@ -3,10 +3,10 @@
 // It also sketches the drawings, on the sheet while it turns and on the pages lying flat.
 // Curl.make() gives back null where WebGL is missing, and main.js then turns the page as a flat sheet.
 const Curl = {
-  make(book) {
+  make(book, small) { // small: a phone, where it only sketches, on one page lying still
     const canvas = document.createElement("canvas");
     canvas.className = "curl"; canvas.setAttribute("aria-hidden", "true");
-    const how = { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: "high-performance" };
+    const how = { alpha: true, antialias: !small, premultipliedAlpha: true, powerPreference: "high-performance" };
     const gl2 = canvas.getContext("webgl2", how), gl = gl2 ?? canvas.getContext("webgl", how);
     if (!gl) return null;
     const ALONG = 56, ACROSS = 10, EYE = 2600; // EYE matches the perspective of #book in style.css
@@ -88,26 +88,24 @@ const Curl = {
       warm: texture, // hand a picture to the graphics card before it is needed
       has: (pic) => textures.has(pic),
       drop(pic) { const t = textures.get(pic); if (t) { gl.deleteTexture(t); textures.delete(pic); } pic?.close?.(); },
-      // width and height of one page. view: the width of the screen on phones, where the canvas only covers what can be seen
+      // width and height of one page. view: on phones, the one page the canvas covers, "left" or "right"
       fit(width, height, view) {
         const k = Math.min(2, devicePixelRatio || 1);
         if (W === width && H === height && K === k && V === view) return;
         W = width; H = height; K = k; V = view;
-        const bw = W * 2, bh = H, mx = view ? Math.round((view + 48 - bw) / 2) : Math.round(bw * .14), my = Math.round(bh * .14);
-        const cw = bw + mx * 2, ch = bh + my * 2, pw = Math.round(cw * k), ph = Math.round(ch * k);
+        const mx = view ? 0 : Math.round(W * .28), my = view ? 0 : Math.round(H * .14);
+        const cw = (view ? W : W * 2) + mx * 2, ch = H + my * 2, pw = Math.round(cw * k), ph = Math.round(ch * k);
         if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
-        canvas.style.cssText = `left:${-mx}px;top:${-my}px;width:${cw}px;height:${ch}px`;
+        canvas.style.cssText = `left:${view === "right" ? W : -mx}px;top:${-my}px;width:${cw}px;height:${ch}px`;
         gl.viewport(0, 0, pw, ph);
         gl.uniform2f(spot.half_, cw / 2, ch / 2); gl.uniform1f(spot.tall, H / W * .75);
+        gl.uniform1f(spot.shift, view ? (view === "right" ? -W / 2 : W / 2) : 0);
         for (let j = 0, n = 0; j <= ACROSS; j++) for (let i = 0; i <= ALONG; i++) { uvs[n++] = i / ALONG; uvs[n++] = j / ACROSS; }
         gl.bindBuffer(gl.ARRAY_BUFFER, uvBuffer); gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
       },
       // flat: pages being sketched where they lie, { left, ink }. sheets: the ones turning, top one first, each { front, back, frontInk, backInk, t, forward }.
       // ink: { art, order, done }. t: how far the turn has come, 0 to 1.
-      // x: how far the book has slid, in pixels. The canvas is moved back by as much, so that it stays over the screen
-      draw(x, flat, sheets) {
-        canvas.style.transform = V ? `translate3d(${-x}px, 0, 0)` : "";
-        gl.uniform1f(spot.shift, V ? x : 0);
+      draw(flat, sheets) {
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         for (const { left, ink } of flat) this.mesh(left ? 1 : 0, true, 0, { [left ? "backInk" : "frontInk"]: ink });
         sheets.forEach((s, i) => this.mesh(s.t, s.forward, .4 * (sheets.length - i), s));
