@@ -6,6 +6,7 @@
   --through: 0; /* how far through the book we are, set by main.js */
   --board: clamp(9px, 1.5vmin, 15px); /* how far the cover sticks out past the pages */
 }
+@font-face { font-family: "Caladea"; font-style: italic; font-weight: 400; font-display: block; src: url(fonts/caladea-italic.woff2) format("woff2"); }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
 body { background: #fcf3f1 url(art/table.webp) center / cover; color: var(--ink); font: 400 1.15rem/1.45 "Caladea", Cambria, Georgia, serif; -webkit-font-smoothing: antialiased; }
@@ -41,7 +42,7 @@ main { position: relative; z-index: 1; height: 100vh; height: 100svh; display: f
 .face.cloth { overflow: visible; }
 .cloth.back::before { content: ""; position: absolute; inset: calc(var(--board) * -1); background: var(--teal); border-radius: 7px; }
 .face > i { position: absolute; inset: 0; background: #33261d; opacity: 0; }
-.curl { position: absolute; z-index: 4; pointer-events: none; }
+.curl { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; }
 .covering .curl { z-index: 2; }
 .warming .curl { opacity: .004; }
 /* the shadow a turning page throws on the ones beneath */
@@ -53,17 +54,17 @@ main { position: relative; z-index: 1; height: 100vh; height: 100svh; display: f
 .page::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgb(96 74 60 / 0.42) 0%, rgb(96 74 60 / 0.27) 1.2%, rgb(96 74 60 / 0.15) 3.5%, rgb(96 74 60 / 0.07) 8%, rgb(96 74 60 / 0.02) 15%, rgb(96 74 60 / 0) 24%, rgb(96 74 60 / 0.008) 60%, rgb(96 74 60 / 0.03) 90%, rgb(96 74 60 / 0.07) 100%); } /* the paper rises out of the fold, then lies down towards its edge */
 .page.l { border-radius: 3px 0 0 3px; }
 .page.l::after { background: linear-gradient(-90deg, rgb(96 74 60 / 0.42) 0%, rgb(96 74 60 / 0.27) 1.2%, rgb(96 74 60 / 0.15) 3.5%, rgb(96 74 60 / 0.07) 8%, rgb(96 74 60 / 0.02) 15%, rgb(96 74 60 / 0) 24%, rgb(96 74 60 / 0.008) 60%, rgb(96 74 60 / 0.03) 90%, rgb(96 74 60 / 0.07) 100%); }
-.endpaper { background: var(--teal) url(art/endpaper.webp) center / cover; box-shadow: inset 0 0 0 1px rgb(0 20 24 / .35); }
+.endpaper { background: var(--teal) url(art/endpaper.webp) center / cover; background-image: image-set(url(art/endpaper.avif) type("image/avif"), url(art/endpaper.webp) type("image/webp")); box-shadow: inset 0 0 0 1px rgb(0 20 24 / .35); }
 /* pasted to the board: no pages lie under it, and its fold falls into green shadow */
 .page.endpaper::after { background: linear-gradient(90deg, rgb(0 18 22 / .72), rgb(0 18 22 / .42) 1.6%, rgb(0 18 22 / .2) 4.5%, rgb(0 18 22 / .07) 10%, rgb(160 220 220 / .05) 17%, transparent 34%, transparent 88%, rgb(0 18 22 / .16)); }
 .page.endpaper.l::after { background: linear-gradient(-90deg, rgb(0 18 22 / .72), rgb(0 18 22 / .42) 1.6%, rgb(0 18 22 / .2) 4.5%, rgb(0 18 22 / .07) 10%, rgb(160 220 220 / .05) 17%, transparent 34%, transparent 88%, rgb(0 18 22 / .16)); }
 .half:has(.slot > .endpaper)::after { display: none; }
 /* her own sketchbook: the Almond Blossom print */
-.cover { inset: calc(var(--board) * -1) calc(var(--board) * -1) calc(var(--board) * -1) 0; background: url(art/almond-blossom.webp) center / cover; border-radius: 2px 7px 7px 2px; box-shadow: inset -1px -1px 1px rgb(0 20 26 / .5), inset 1px 1px 1px rgb(255 255 255 / .35); }
+.cover { inset: calc(var(--board) * -1) calc(var(--board) * -1) calc(var(--board) * -1) 0; background: url(art/almond-blossom.webp) center / cover; background-image: image-set(url(art/almond-blossom.avif) type("image/avif"), url(art/almond-blossom.webp) type("image/webp")); border-radius: 2px 7px 7px 2px; box-shadow: inset -1px -1px 1px rgb(0 20 26 / .5), inset 1px 1px 1px rgb(255 255 255 / .35); }
 .cover::after { background: linear-gradient(90deg, rgb(0 24 30 / .5), rgb(255 255 255 / .22) 1.4%, transparent 3.4%, rgb(0 24 30 / .42) 5.4%, rgb(255 255 255 / .2) 6.6%, transparent 9%), repeating-linear-gradient(0deg, rgb(255 255 255 / .05) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgb(0 20 26 / .07) 0 1px, transparent 1px 3px), linear-gradient(115deg, rgb(255 255 255 / .16), transparent 38%, rgb(0 24 30 / .18)); }
 
 /* her signature, small, on each page. */
-.signature { position: absolute; left: 89%; top: 94%; width: 13cqmin; aspect-ratio: 1492 / 874; translate: -50% -50%; background: url(art/signature.webp) center / 100% 100%, url(art/signature-line.webp) center / 100% 100%; opacity: .85; pointer-events: none; }
+.signature { position: absolute; left: 89%; top: 94%; width: 13cqmin; aspect-ratio: 1492 / 874; translate: -50% -50%; background: url(art/signature-small.webp) center / 100% 100%, url(art/signature-line-small.webp) center / 100% 100%; opacity: .85; pointer-events: none; }
 .l .signature { left: 11%; }
 
 /* her drawings, each page laid out by tools/pages.py */
@@ -106,6 +107,7 @@ nav button:disabled { opacity: 0; cursor: default; }
   #book { perspective: 1700px; }
   /* fewer layers of cloth and shadow to repaint when a page is swapped */
   .half::before { background: var(--teal); box-shadow: inset 0 1px 1px rgb(255 255 255 / .3), inset 0 -2px 2px rgb(0 16 20 / .5), 2px 4px 7px rgb(74 44 44 / .3), 10px 22px 34px -6px rgb(74 44 44 / .36); }
+  .cover { background-image: url(art/almond-blossom.webp); background-image: image-set(url(art/almond-blossom-800.avif) type("image/avif"), url(art/almond-blossom.webp) type("image/webp")); }
   .half::after { transition: none; } /* redrawing the paper edges in every frame is too much for a phone */
   .progress { width: 38vw; }
   .last + nav { gap: .2rem; } .last + nav button:not(.round) { padding: 0 .8rem; font-size: min(1.15rem, 4.6vw); }

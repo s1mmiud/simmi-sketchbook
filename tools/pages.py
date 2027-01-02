@@ -202,6 +202,6 @@ for n in [int(v) for v in sys.argv[1:]] or range(14):
     out = np.empty((H, W, 4), "uint8")
     out[..., :3] = (24, 22, 26)
     out[..., 3] = (np.maximum(ink, sign) * 255).clip(0, 255)
-    Image.fromarray(out).save(f"moon-site/art/drawing-{n}.webp", quality=80, alpha_quality=80, method=5)
+    Image.fromarray(out).save(f"moon-site/art/drawing-{n}.webp", quality=80, alpha_quality=55, method=6)
     Image.fromarray(((order(ink, sign) if n else when) * 255).clip(0, 255).astype("uint8")).convert("RGB").save(f"moon-site/art/order-{n}.webp", quality=88, method=5, lossless=not n)
     print(n)

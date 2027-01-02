@@ -131,6 +131,10 @@ const helper = (() => {
   try {
     const job = async ({ data: { id, src, width } }) => {
       try {
+        if (!src) { // wake the graphics card: the first to ask for it can wait a second, so it had better not be the page
+          new OffscreenCanvas(1, 1).getContext("webgl2").getExtension("WEBGL_lose_context").loseContext();
+          postMessage({ id }); return;
+        }
         const blob = await (await fetch(src)).blob();
         const pic = await createImageBitmap(blob, width ? { resizeWidth: width, resizeHeight: Math.round(width * 4 / 3), resizeQuality: "high" } : {});
         postMessage({ id, pic }, [pic]);
@@ -148,6 +152,9 @@ const shrink = async (src, width) => (helper && await new Promise((ok) => {
   const id = asked.id = (asked.id ?? 0) + 1; asked.set(id, ok);
   helper.postMessage({ id, src: new URL(src, location.href).href, width });
 })) || file(src);
+const wakeCard = () => helper && Promise.race([pause(3000), new Promise((ok) => {
+  const id = asked.id = (asked.id ?? 0) + 1; asked.set(id, ok); helper.postMessage({ id });
+})]);
 async function inkFile(p, src, width) {
   const had = inkOf.get(p);
   if (had?.width === width) return had;
@@ -174,7 +181,7 @@ async function picture(p) {
     return picture(blanks[p.classList.contains("l") ? 0 : 1]);
   }
   const isLeft = p.classList.contains("l"), lining = p.classList.contains("endpaper");
-  const [paper, sign, line] = await Promise.all([file(lining ? "art/endpaper.webp" : "art/paper.webp"), file("art/signature.webp"), file("art/signature-line.webp"), document.fonts.ready]);
+  const [paper, sign, line] = await Promise.all([lining ? file("art/endpaper.avif").then((im) => im || file("art/endpaper.webp")) : file("art/paper.webp"), file("art/signature-small.webp"), file("art/signature-line-small.webp"), document.fonts.ready]);
   const c = document.createElement("canvas"); c.width = Math.round(W * k); c.height = Math.round(H * k);
   const x = c.getContext("2d"); x.scale(c.width / W, c.height / H); x.imageSmoothingQuality = "high";
   x.fillStyle = lining ? "#0f4650" : "#fdfaf4"; x.fillRect(0, 0, W, H);
@@ -525,15 +532,19 @@ addEventListener("wheel", (e) => {
 }, { passive: true });
 
 // The cover shows for a moment, then opens. On phones it waits for a tap.
-settle(); ready(0);
+settle();
 if (phone.matches) place(spot(true), SMALL);
 // Everything heavy happens now, while the closed book lies still: once it opens, nothing should have to wait.
 let started = false;
 const frames = (n) => new Promise((r) => { const f = () => n-- ? requestAnimationFrame(f) : r(); f(); });
 async function warmUp() {
-  await frames(2);
-  curl = Curl.make(book, phone.matches);
-  if (!curl || still.matches) return;
+  // the cover comes first: on a slow connection nothing else should compete with it
+  if (document.readyState !== "complete") await Promise.race([new Promise((r) => addEventListener("load", r, { once: true })), pause(4000)]);
+  ready(Math.max(0, at)); await frames(2);
+  if (!still.matches) await wakeCard();
+  curl = still.matches ? null : await Curl.make(book, phone.matches);
+  if (!curl) return;
+  if (started) { if (!busy) prepare(); return; } // someone was quicker
   for (const p of [pages[1], pages[2], pages[3]]) {
     const c = await picture(p), ink = inkOf.get(p);
     for (const pic of [c, ink?.art, ink?.order]) if (pic && !curl.has(pic)) { await frames(1); curl.warm(pic); }

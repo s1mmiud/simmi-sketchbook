@@ -1,9 +1,9 @@
 "use strict";
 // The turning page: one sheet of paper, bent and lit on the graphics card, laid exactly over the real pages.
 // It also sketches the drawings, on the sheet while it turns and on the pages lying flat.
-// Curl.make() gives back null where WebGL is missing, and main.js then turns the page as a flat sheet.
+// Curl.make() resolves to null where WebGL is missing, and main.js then turns the page as a flat sheet.
 const Curl = {
-  make(book, small) { // small: a phone, where it only sketches, on one page lying still
+  async make(book, small) { // small: a phone, where it only sketches, on one page lying still
     const canvas = document.createElement("canvas");
     canvas.className = "curl"; canvas.setAttribute("aria-hidden", "true");
     const how = { alpha: true, antialias: !small, premultipliedAlpha: true, powerPreference: "high-performance" };
@@ -22,6 +22,7 @@ const Curl = {
       }`));
     gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `
       precision highp float;
+      ${small ? "#define SMALL" : ""}
       uniform sampler2D front, back, frontArt, frontOrder, backArt, backOrder;
       uniform float frontDone, backDone, frontSoft, backSoft, only, tall; // how much is drawn, 0 to 1. only: just the ink, for a page lying flat
       varying vec2 at; varying float angle;
@@ -34,6 +35,9 @@ const Curl = {
         vec2 p = facing ? at : vec2(1.0 - at.x, at.y);
         float ink = facing ? drawn(frontArt, frontOrder, p, frontDone, frontSoft) : drawn(backArt, backOrder, p, backDone, backSoft);
         vec3 pen = vec3(.094, .086, .102);
+        #ifdef SMALL
+        gl_FragColor = vec4(pen * ink, ink);
+        #else
         if (only > .5) { gl_FragColor = vec4(pen * ink, ink); return; }
         vec3 page = mix(facing ? texture2D(front, p).rgb : texture2D(back, p).rgb, pen, ink);
         float s = sin(angle), c = abs(cos(angle));
@@ -41,8 +45,12 @@ const Curl = {
         float light = facing ? min(1.0, c + .62 * s) : c + .46 * s;
         light = mix(1.0, light, .52) - .05 * s * (1.0 - at.x);
         gl_FragColor = vec4(page * light + .035 * s * s * (facing ? 1.0 : 0.0), 1.0);
+        #endif
       }`));
     gl.linkProgram(prog);
+    // Asking how it went makes the browser stop everything until the graphics card has compiled it, a second or more. So wait until it is done, and only then ask.
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), quiet = gl.getExtension("KHR_parallel_shader_compile");
+    if (!quiet) await wait(400); else for (let i = 0; i < 200 && !gl.isContextLost() && !gl.getProgramParameter(prog, quiet.COMPLETION_STATUS_KHR); i++) await wait(40);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
     gl.useProgram(prog);
     const where = (n) => gl.getUniformLocation(prog, n);
@@ -96,7 +104,7 @@ const Curl = {
         const mx = view ? 0 : Math.round(W * .28), my = view ? 0 : Math.round(H * .14);
         const cw = (view ? W : W * 2) + mx * 2, ch = H + my * 2, pw = Math.round(cw * k), ph = Math.round(ch * k);
         if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
-        canvas.style.cssText = `left:${view === "right" ? W : -mx}px;top:${-my}px;width:${cw}px;height:${ch}px`;
+        canvas.style.cssText = `width:${cw}px;height:${ch}px;transform:translate(${view === "right" ? W : -mx}px,${-my}px)`; // moved, not laid out anew
         gl.viewport(0, 0, pw, ph);
         gl.uniform2f(spot.half_, cw / 2, ch / 2); gl.uniform1f(spot.tall, H / W * .75);
         gl.uniform1f(spot.shift, view ? (view === "right" ? -W / 2 : W / 2) : 0);
