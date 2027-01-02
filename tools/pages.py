@@ -13,6 +13,7 @@ from scipy.sparse.csgraph import dijkstra
 W, H = 1200, 1600
 SIZE, WIDEST, TALLEST = 890, 1060, 1260  # every drawing covers the same area
 # cut off by the edge of the photo, so these run off the same edge of the page: 0 is left or top, 1 is right or bottom
+BIGGER = {2: 1.16}  # a touch larger than the others
 EDGE = {2: (1, 1), 4: (.5, 1), 7: (0, 0)}
 # where the signature goes, when the bottom outside corner is taken. Drawing 10 has her own
 SIGN = {2: (170, 1504), 4: (1030, 150), 7: (640, 1504), 10: None}
@@ -22,7 +23,7 @@ LEFT = {1, 11, 7, 9, 6, 5}
 def lay(n):
     im = Image.open(f"moon-site/tools/ink/drawing-{n}.png").convert("L")
     w, h = im.size
-    s = W / w if n == 7 else min(SIZE / (w * h) ** .5, WIDEST / w, TALLEST / h)
+    s = W / w if n == 7 else min(SIZE * BIGGER.get(n, 1) / (w * h) ** .5, WIDEST / w, TALLEST / h)
     im = im.resize((round(w * s), round(h * s)), Image.LANCZOS)
     fx, fy = EDGE.get(n, (.5, .47))
     page = Image.new("L", (W, H))
