@@ -10,7 +10,7 @@
 html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
 body { background: #fcf3f1 url(art/table.webp) center / cover; color: var(--ink); font: 400 1.15rem/1.45 "Caladea", Cambria, Georgia, serif; -webkit-font-smoothing: antialiased; }
 .quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
-:focus-visible { outline: 2px solid var(--teal); outline-offset: 5px; border-radius: 2px; }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 5px; }
 main { position: relative; z-index: 1; height: 100vh; height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4rem; }
 
 /* ---------- the book ---------- */
@@ -41,6 +41,7 @@ main { position: relative; z-index: 1; height: 100vh; height: 100svh; display: f
 .cloth.back::before { content: ""; position: absolute; inset: calc(var(--board) * -1); background: var(--teal); border-radius: 7px; }
 .face > i { position: absolute; inset: 0; background: #33261d; opacity: 0; }
 .curl { position: absolute; z-index: 4; pointer-events: none; }
+.covering .curl { z-index: 2; }
 /* the shadow a turning page throws on the ones beneath */
 .cast { position: absolute; inset: 0; z-index: 2; opacity: 0; pointer-events: none; will-change: opacity; background: linear-gradient(90deg, rgb(84 58 50 / .42), rgb(84 58 50 / .13) 45%, transparent 85%); }
 .left .cast { background: linear-gradient(-90deg, rgb(84 58 50 / .42), rgb(84 58 50 / .13) 45%, transparent 85%); }
@@ -61,7 +62,8 @@ main { position: relative; z-index: 1; height: 100vh; height: 100svh; display: f
 
 /* her drawings, each page laid out by tools/pages.py */
 .art { position: absolute; left: 0; bottom: 0; display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; }
-.blank .art { visibility: hidden; } /* while it is being sketched */
+.art { will-change: opacity; } /* kept ready on the graphics card, so that it can appear in an instant */
+.blank .art { opacity: 0; } /* while it is being sketched */
 .doodle { cursor: default; touch-action: none; }
 .doodle canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M2 30l3-9L23 3a2.8 2.8 0 0 1 4 0l2 2a2.8 2.8 0 0 1 0 4L11 27z' fill='%2317171c' stroke='%23fdfaf4' stroke-width='1.2'/%3E%3Cpath d='M19 7l6 6' stroke='%230f4650' stroke-width='2'/%3E%3C/svg%3E") 2 30, crosshair; }
 .doodle p { margin: 0; font-style: italic; font-size: clamp(1.1rem, 6.5cqmin, 2.2rem); pointer-events: none; transition: opacity .5s; }
@@ -115,7 +117,8 @@ nav button:disabled { opacity: 0; cursor: default; }
   :root { --ph: min(100vh - 8.25rem, (100vw - 1.75rem) / .66); --ph: min(100svh - 8.25rem, (100vw - 1.75rem) / .66); --pw: min(100vw - 1.75rem, var(--ph) * .75); }
   main { gap: 1.1rem; padding-top: 3rem; overflow: hidden; }
   .find { top: .9rem; right: 1rem; font-size: 1.2rem; }
-  #book { flex: none; translate: -25% 0; transition: none; } /* main.js moves it, like a camera */
+  #book, #book.closed { flex: none; translate: none; transform: translate3d(-19%, 0, 0) scale(.76); transition: none; will-change: transform; } /* main.js slides it */
+  .half::after { transition: none; } /* redrawing the paper edges in every frame is too much for a phone */
   .progress { width: 38vw; }
   .last + nav { gap: .2rem; } .last + nav button:not(.round) { padding: 0 .8rem; font-size: min(1.15rem, 4.6vw); }
 }

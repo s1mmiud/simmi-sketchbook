@@ -9,15 +9,16 @@ const Curl = {
     const how = { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: "high-performance" };
     const gl2 = canvas.getContext("webgl2", how), gl = gl2 ?? canvas.getContext("webgl", how);
     if (!gl) return null;
-    const ALONG = 72, ACROSS = 16, EYE = 2600; // EYE matches the perspective of #book in style.css
+    const ALONG = 56, ACROSS = 10, EYE = 2600; // EYE matches the perspective of #book in style.css
     const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
     const prog = gl.createProgram();
     gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
       attribute vec4 spot; attribute vec2 uv; // spot: x, y, z and the angle the paper has reached there
-      uniform vec2 half_; varying vec2 at; varying float angle;
+      uniform vec2 half_; uniform float shift; varying vec2 at; varying float angle;
       void main() {
         at = uv; angle = spot.w;
-        gl_Position = vec4(spot.x / half_.x, -spot.y / half_.y, -spot.z / 6000.0, 1.0 - spot.z / ${EYE}.0);
+        float w = 1.0 - spot.z / ${EYE}.0;
+        gl_Position = vec4((spot.x + shift * w) / half_.x, -spot.y / half_.y, -spot.z / 6000.0, w);
       }`));
     gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `
       precision highp float;
@@ -45,7 +46,7 @@ const Curl = {
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
     gl.useProgram(prog);
     const where = (n) => gl.getUniformLocation(prog, n);
-    const spot = {}; for (const n of ["half_", "frontDone", "backDone", "frontSoft", "backSoft", "only", "tall"]) spot[n] = where(n);
+    const spot = {}; for (const n of ["half_", "frontDone", "backDone", "frontSoft", "backSoft", "only", "tall", "shift"]) spot[n] = where(n);
     ["front", "back", "frontArt", "frontOrder", "backArt", "backOrder"].forEach((n, i) => gl.uniform1i(where(n), i));
     const count = (ALONG + 1) * (ACROSS + 1), spots = new Float32Array(count * 4), uvs = new Float32Array(count * 2), tris = new Uint16Array(ALONG * ACROSS * 6);
     for (let j = 0, t = 0; j < ACROSS; j++) for (let i = 0; i < ALONG; i++) {
@@ -63,7 +64,7 @@ const Curl = {
       if (t) return t;
       t = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic);
-      const sharp = gl2 && pic instanceof HTMLImageElement; // drawings are larger than the page, so they need in-between sizes
+      const sharp = gl2 && pic instanceof HTMLImageElement; // only where the browser could not shrink a drawing to the size of the page
       if (sharp) gl.generateMipmap(gl.TEXTURE_2D);
       for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, sharp ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
       textures.set(pic, t);
@@ -74,23 +75,24 @@ const Curl = {
     const soft = (x) => { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * x * (x * (x * 6 - 15) + 10); };
     // the angle of the paper, u of the way from spine to free edge and v of the way down. The lower corner is picked up first
     const bend = (u, v, t, forward) => {
-      const go = forward ? t : 1 - t, late = .30 * (1 - u) + .035 - .07 * (v - .5) * u;
+      const go = t, late = .30 * (1 - u) + .035 - .07 * (v - .5) * u;
       const a = go >= 1 ? Math.PI : Math.PI * soft((go - late) / (1 - .37));
       return forward ? a : Math.PI - a;
     };
-    let W = 0, H = 0, K = 0, lost = false;
+    let W = 0, H = 0, K = 0, V = 0, shape = "", lost = false;
     canvas.addEventListener("webglcontextlost", () => { lost = true; canvas.remove(); });
     book.append(canvas);
     return {
       get ok() { return !lost; },
       warm: texture, // hand a picture to the graphics card before it is needed
-      drop(pic) { const t = textures.get(pic); if (t) { gl.deleteTexture(t); textures.delete(pic); } },
-      // width and height of one page
-      fit(width, height) {
+      has: (pic) => textures.has(pic),
+      drop(pic) { const t = textures.get(pic); if (t) { gl.deleteTexture(t); textures.delete(pic); } pic?.close?.(); },
+      // width and height of one page. view: the width of the screen on phones, where the canvas only covers what can be seen
+      fit(width, height, view) {
         const k = Math.min(2, devicePixelRatio || 1);
-        if (W === width && H === height && K === k) return;
-        W = width; H = height; K = k;
-        const bw = W * 2, bh = H, mx = Math.round(bw * .14), my = Math.round(bh * .14);
+        if (W === width && H === height && K === k && V === view) return;
+        W = width; H = height; K = k; V = view;
+        const bw = W * 2, bh = H, mx = view ? Math.round((view + 48 - bw) / 2) : Math.round(bw * .14), my = Math.round(bh * .14);
         const cw = bw + mx * 2, ch = bh + my * 2, pw = Math.round(cw * k), ph = Math.round(ch * k);
         if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
         canvas.style.cssText = `left:${-mx}px;top:${-my}px;width:${cw}px;height:${ch}px`;
@@ -101,7 +103,10 @@ const Curl = {
       },
       // flat: pages being sketched where they lie, { left, ink }. sheet: the one turning, { front, back, frontInk, backInk, t, forward }.
       // ink: { art, order, done }. t: how far the turn has come, 0 to 1.
-      draw(flat, sheet) {
+      // x: how far the book has slid, in pixels. The canvas is moved back by as much, so that it stays over the screen
+      draw(x, flat, sheet) {
+        canvas.style.transform = V ? `translate3d(${-x}px, 0, 0)` : "";
+        gl.uniform1f(spot.shift, V ? x : 0);
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         for (const { left, ink } of flat) this.mesh(left ? 1 : 0, true, 0, { [left ? "backInk" : "frontInk"]: ink });
         if (sheet) this.mesh(sheet.t, sheet.forward, .4, sheet);
@@ -114,8 +119,8 @@ const Curl = {
           const t = pic ? texture(pic) : none;
           gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t);
         });
-        const step = W / ALONG;
-        for (let j = 0, n = 0; j <= ACROSS; j++) {
+        const step = W / ALONG, now = [t, forward, lift, W, H].join();
+        if (now !== shape) for (let j = 0, n = 0; j <= ACROSS; j++) {
           const v = j / ACROSS;
           let along = 0, up = 0, last = 0;
           for (let i = 0; i <= ALONG; i++) {
@@ -125,7 +130,7 @@ const Curl = {
             spots[n++] = along; spots[n++] = (v - .5) * H; spots[n++] = up + lift; spots[n++] = a;
           }
         }
-        gl.bindBuffer(gl.ARRAY_BUFFER, spotBuffer); gl.bufferData(gl.ARRAY_BUFFER, spots, gl.DYNAMIC_DRAW);
+        if (now !== shape) { gl.bindBuffer(gl.ARRAY_BUFFER, spotBuffer); gl.bufferData(gl.ARRAY_BUFFER, spots, gl.DYNAMIC_DRAW); shape = now; }
         gl.drawElements(gl.TRIANGLES, tris.length, gl.UNSIGNED_SHORT, 0);
       },
       // where the free edge is, as a share of the way across: 0 on the right, 1 on the left
